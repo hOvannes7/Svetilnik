@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">Светильник</title>
+  <desc id="desc">Светильник — хранитель чистоты и трезвения</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111319"/>
+      <stop offset="0.55" stop-color="#171A22"/>
+      <stop offset="1" stop-color="#1D212B"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="32%" r="42%">
+      <stop offset="0" stop-color="#D8B45A" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#D8B45A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="320" rx="26" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="25" fill="none" stroke="#2A2F3A"/>
+  <rect width="1200" height="320" rx="26" fill="url(#glow)"/>
+
+  <g transform="translate(600 64)">
+    <ellipse cx="0" cy="22" rx="34" ry="13" fill="none" stroke="#D8B45A" stroke-width="3"/>
+    <path d="M-34 22 L-52 16" stroke="#D8B45A" stroke-width="3" stroke-linecap="round"/>
+    <path d="M34 22 L52 16" stroke="#D8B45A" stroke-width="3" stroke-linecap="round"/>
+    <path d="M0 -24 C-9 -14 -9 0 0 9 C9 0 9 -14 0 -24 Z" fill="#D8B45A"/>
+    <path d="M0 -11 C-4 -5 -4 3 0 7 C4 3 4 -5 0 -11 Z" fill="#FFF3C4" opacity="0.9"/>
+  </g>
+
+  <text x="600" y="182" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="66" letter-spacing="12" fill="#D8B45A">СВЕТИЛЬНИК</text>
+  <text x="600" y="224" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-style="italic" fill="#9AA0AC">хранитель чистоты и трезвения</text>
+  <line x1="430" y1="252" x2="770" y2="252" stroke="#2A2F3A"/>
+  <text x="600" y="282" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="12.5" letter-spacing="5" fill="#6E7480">КАЛЕНДАРЬ · ТИШИНА · ТРЕЗВЕНИЕ</text>
+</svg>
