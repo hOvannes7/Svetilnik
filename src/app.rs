@@ -1,0 +1,1526 @@
+use std::path::PathBuf;
+use std::time::Instant;
+
+use chrono::{Datelike, NaiveDate, Weekday};
+use eframe::egui;
+use egui::{Color32, FontFamily, FontId, Margin, RichText, Rounding, Stroke, TextStyle};
+
+use crate::content;
+use crate::crypto::Vault;
+use crate::model::{self, Entry, Theme};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Calendar,
+    Emergency,
+    Journal,
+    Settings,
+}
+
+struct Breath {
+    started: Instant,
+}
+
+#[derive(Clone, Copy)]
+struct Colors {
+    accent: Color32,
+    muted: Color32,
+    danger: Color32,
+    panel: Color32,
+    card: Color32,
+    field: Color32,
+}
+
+fn colors_for(theme: Theme) -> Colors {
+    match theme {
+        Theme::Dark => Colors {
+            accent: Color32::from_rgb(0xD8, 0xB4, 0x5A),
+            muted: Color32::from_rgb(0x8C, 0x91, 0x9E),
+            danger: Color32::from_rgb(0xE0, 0x6C, 0x6C),
+            panel: Color32::from_rgb(0x12, 0x14, 0x1A),
+            card: Color32::from_rgb(0x1B, 0x1E, 0x27),
+            field: Color32::from_rgb(0x0E, 0x10, 0x15),
+        },
+        Theme::Light => Colors {
+            accent: Color32::from_rgb(0x7A, 0x5C, 0x1E),
+            muted: Color32::from_rgb(0x64, 0x68, 0x70),
+            danger: Color32::from_rgb(0xA3, 0x3B, 0x35),
+            panel: Color32::from_rgb(0xE3, 0xE5, 0xE8),
+            card: Color32::from_rgb(0xF1, 0xF3, 0xF5),
+            field: Color32::from_rgb(0xFA, 0xFB, 0xFC),
+        },
+    }
+}
+
+pub struct SvetilnikApp {
+    vault: Option<Vault>,
+    data_path: PathBuf,
+    password: String,
+    password2: String,
+    error: String,
+    tab: Tab,
+    view_year: i32,
+    view_month: u32,
+    selected_day: Option<NaiveDate>,
+    trigger_input: String,
+    note_input: String,
+    quote_idx: usize,
+    breath: Option<Breath>,
+    old_pw: String,
+    new_pw: String,
+    new_pw2: String,
+    password_msg: String,
+    wipe_msg: String,
+    wipe_confirm: String,
+    focus_password: bool,
+    victory_at: Option<Instant>,
+}
+
+impl SvetilnikApp {
+    pub fn new(_cc: &eframe::CreationContext<'_>, custom_path: Option<PathBuf>) -> Self {
+        let today = model::today();
+        Self {
+            vault: None,
+            data_path: custom_path.unwrap_or_else(data_path),
+            password: String::new(),
+            password2: String::new(),
+            error: String::new(),
+            tab: Tab::Calendar,
+            view_year: today.year(),
+            view_month: today.month(),
+            selected_day: None,
+            trigger_input: String::new(),
+            note_input: String::new(),
+            quote_idx: 0,
+            breath: None,
+            old_pw: String::new(),
+            new_pw: String::new(),
+            new_pw2: String::new(),
+            password_msg: String::new(),
+            wipe_msg: String::new(),
+            wipe_confirm: String::new(),
+            focus_password: true,
+            victory_at: None,
+        }
+    }
+
+    fn colors(&self) -> Colors {
+        colors_for(
+            self.vault
+                .as_ref()
+                .map(|v| v.data.theme)
+                .unwrap_or(Theme::Dark),
+        )
+    }
+
+    fn apply_theme(&self, ctx: &egui::Context) {
+        let theme = self
+            .vault
+            .as_ref()
+            .map(|v| v.data.theme)
+            .unwrap_or(Theme::Dark);
+        let c = colors_for(theme);
+        let mut style = (*ctx.style()).clone();
+
+        style.text_styles = [
+            (
+                TextStyle::Heading,
+                FontId::new(28.0, FontFamily::Proportional),
+            ),
+            (TextStyle::Body, FontId::new(18.0, FontFamily::Proportional)),
+            (
+                TextStyle::Monospace,
+                FontId::new(16.0, FontFamily::Monospace),
+            ),
+            (
+                TextStyle::Button,
+                FontId::new(18.0, FontFamily::Proportional),
+            ),
+            (TextStyle::Small, FontId::new(14.0, FontFamily::Proportional)),
+        ]
+        .into();
+        style.spacing.item_spacing = egui::vec2(12.0, 10.0);
+        style.spacing.button_padding = egui::vec2(16.0, 8.0);
+        style.spacing.interact_size = egui::vec2(46.0, 34.0);
+        style.spacing.menu_margin = Margin::same(8.0);
+
+        let mut v = match theme {
+            Theme::Dark => egui::Visuals::dark(),
+            Theme::Light => egui::Visuals::light(),
+        };
+        v.panel_fill = c.panel;
+        v.window_fill = c.card;
+        v.faint_bg_color = c.card;
+        v.extreme_bg_color = c.field;
+        let light = theme == Theme::Light;
+        v.selection.bg_fill = if light {
+            mix(c.card, c.accent, 0.16)
+        } else {
+            c.accent.gamma_multiply(0.35)
+        };
+        v.selection.stroke = Stroke::new(1.0_f32, c.accent);
+        v.hyperlink_color = c.accent;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25));
+        if light {
+            v.widgets.inactive.weak_bg_fill = mix(c.card, c.muted, 0.08);
+            v.widgets.inactive.bg_fill = mix(c.card, c.muted, 0.08);
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, mix(c.card, c.muted, 0.35));
+            v.widgets.hovered.weak_bg_fill = mix(c.card, c.muted, 0.14);
+            v.widgets.hovered.bg_fill = mix(c.card, c.muted, 0.14);
+            v.widgets.active.weak_bg_fill = mix(c.card, c.accent, 0.18);
+            v.widgets.active.bg_fill = mix(c.card, c.accent, 0.18);
+        }
+        v.widgets.inactive.rounding = Rounding::same(8.0);
+        v.widgets.hovered.rounding = Rounding::same(8.0);
+        v.widgets.active.rounding = Rounding::same(8.0);
+        v.widgets.open.rounding = Rounding::same(8.0);
+        v.window_rounding = Rounding::same(14.0);
+        v.menu_rounding = Rounding::same(10.0);
+        let text_color = match theme {
+            Theme::Dark => Color32::from_rgb(0xE9, 0xE5, 0xDB),
+            Theme::Light => Color32::from_rgb(0x20, 0x23, 0x29),
+        };
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text_color);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text_color);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, text_color);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, text_color);
+        v.widgets.open.fg_stroke = Stroke::new(1.0_f32, text_color);
+
+        style.visuals = v;
+        ctx.set_style(style);
+    }
+
+    fn unlock_ui(&mut self, ctx: &egui::Context) {
+        let c = self.colors();
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(42.0);
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new("СВЕТИЛЬНИК").size(46.0).strong().color(c.accent));
+                ui.label(
+                    RichText::new("хранитель чистоты и трезвения")
+                        .size(18.0)
+                        .italics()
+                        .color(c.muted),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Личный календарь. Всё, что ты запишешь, зашифровано и останется на этом компьютере.",
+                    )
+                    .size(15.0)
+                    .color(c.muted),
+                );
+            });
+            ui.add_space(26.0);
+            ui.vertical_centered(|ui| {
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(18.0))
+                    .inner_margin(Margin::same(28.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(420.0);
+                        if self.data_path.exists() {
+                            ui.label(RichText::new("Вход в хранилище").size(24.0).strong());
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("Введи пароль, чтобы открыть данные.")
+                                    .size(15.0)
+                                    .color(c.muted),
+                            );
+                            ui.add_space(14.0);
+                            let resp = ui.add_sized(
+                                [420.0, 44.0],
+                                egui::TextEdit::singleline(&mut self.password)
+                                    .password(true)
+                                    .margin(egui::Margin::symmetric(12.0, 11.0))
+                                    .hint_text(hint_text("Пароль", c)),
+                            );
+                            if self.focus_password {
+                                resp.request_focus();
+                                self.focus_password = false;
+                            }
+                            ui.add_space(12.0);
+                            if ui
+                                .add_sized(
+                                    [420.0, 46.0],
+                                    egui::Button::new(RichText::new("Открыть").size(19.0)),
+                                )
+                                .clicked()
+                            {
+                                self.try_unlock();
+                            }
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("Enter — открыть")
+                                    .size(13.0)
+                                    .color(c.muted),
+                            );
+                        } else {
+                            ui.label(RichText::new("Первый запуск").size(24.0).strong());
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("Придумай пароль. Он нигде не хранится — забудешь, данные не вернуть.")
+                                    .size(15.0)
+                                    .color(c.muted),
+                            );
+                            ui.add_space(14.0);
+                            let resp = ui.add_sized(
+                                [420.0, 44.0],
+                                egui::TextEdit::singleline(&mut self.password)
+                                    .password(true)
+                                    .margin(egui::Margin::symmetric(12.0, 11.0))
+                                    .hint_text(hint_text(
+                                        "Новый пароль, минимум 8 символов",
+                                        c,
+                                    )),
+                            );
+                            if self.focus_password {
+                                resp.request_focus();
+                                self.focus_password = false;
+                            }
+                            ui.add_space(8.0);
+                            ui.add_sized(
+                                [420.0, 44.0],
+                                egui::TextEdit::singleline(&mut self.password2)
+                                    .password(true)
+                                    .margin(egui::Margin::symmetric(12.0, 11.0))
+                                    .hint_text(hint_text("Повтори пароль", c)),
+                            );
+                            ui.add_space(12.0);
+                            if ui
+                                .add_sized(
+                                    [420.0, 46.0],
+                                    egui::Button::new(RichText::new("Создать хранилище").size(19.0)),
+                                )
+                                .clicked()
+                            {
+                                self.try_create();
+                            }
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("Enter — создать хранилище")
+                                    .size(13.0)
+                                    .color(c.muted),
+                            );
+                        }
+                        if !self.error.is_empty() {
+                            ui.add_space(10.0);
+                            ui.colored_label(c.danger, RichText::new(&self.error).size(15.0));
+                        }
+                    });
+            });
+        });
+    }
+
+    fn main_ui(&mut self, ctx: &egui::Context) {
+        let c = self.colors();
+        egui::TopBottomPanel::top("header")
+            .frame(
+                egui::Frame::none()
+                    .fill(c.card)
+                    .inner_margin(Margin::symmetric(22.0, 14.0)),
+            )
+            .show(ctx, |ui| {
+                let mut do_lock = false;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("СВЕТИЛЬНИК")
+                            .size(24.0)
+                            .strong()
+                            .color(c.accent),
+                    );
+                    ui.add_space(26.0);
+                    let tabs = [
+                        (Tab::Calendar, "Календарь", "Ctrl+1"),
+                        (Tab::Emergency, "Скорая помощь", "Ctrl+2 или Ctrl+E"),
+                        (Tab::Journal, "Журнал", "Ctrl+3"),
+                        (Tab::Settings, "Настройки", "Ctrl+4"),
+                    ];
+                    for (tab, name, hint) in tabs {
+                        let selected = self.tab == tab;
+                        let text = RichText::new(name).size(18.0).color(if selected {
+                            c.accent
+                        } else {
+                            ui.visuals().text_color()
+                        });
+                        let resp = ui.selectable_label(selected, text);
+                        if resp.clicked() {
+                            self.tab = tab;
+                        }
+                        resp.on_hover_text(hint);
+                        ui.add_space(4.0);
+                    }
+                    ui.with_layout(
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            let lock_resp = ui.button(RichText::new("Заблокировать").size(16.0));
+                            if lock_resp.clicked() {
+                                do_lock = true;
+                            }
+                            lock_resp.on_hover_text("Ctrl+L");
+                        },
+                    );
+                });
+                if do_lock {
+                    self.lock();
+                }
+                if let Some(v) = &self.vault {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        for (label, value) in [
+                            ("Дней без срыва", v.data.current_streak().to_string()),
+                            ("Лучшая серия", v.data.best_streak().to_string()),
+                            ("Срывов", v.data.relapses.len().to_string()),
+                            ("Побед", v.data.victories.to_string()),
+                        ] {
+                            ui.label(
+                                RichText::new(format!("{label}: ")).size(15.0).color(c.muted),
+                            );
+                            ui.label(
+                                RichText::new(format!("{value}  ")).size(15.0).strong().color(c.accent),
+                            );
+                        }
+                    });
+                }
+            });
+
+        if self.vault.is_none() {
+            return;
+        }
+
+        egui::TopBottomPanel::bottom("status")
+            .frame(
+                egui::Frame::none()
+                    .fill(c.card)
+                    .inner_margin(Margin::symmetric(22.0, 8.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if self.error.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "Данные зашифрованы: AES-256-GCM · Argon2id · пароль не хранится",
+                            )
+                            .size(13.0)
+                            .color(c.muted),
+                        );
+                    } else {
+                        ui.colored_label(c.danger, RichText::new(&self.error).size(15.0));
+                        if ui.small_button("Скрыть").clicked() {
+                            self.error.clear();
+                        }
+                    }
+                });
+            });
+
+        if self.vault.is_none() {
+            return;
+        }
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| match self.tab {
+                    Tab::Calendar => self.calendar_ui(ui),
+                    Tab::Emergency => self.emergency_ui(ui),
+                    Tab::Journal => self.journal_ui(ui),
+                    Tab::Settings => self.settings_ui(ui),
+                });
+        });
+    }
+
+    fn calendar_ui(&mut self, ui: &mut egui::Ui) {
+        let c = self.colors();
+        let today = model::today();
+        let mut year = self.view_year;
+        let mut month = self.view_month;
+        let mut changed = false;
+        let mut clicked: Option<NaiveDate> = None;
+        let selected = self.selected_day;
+
+        ui.columns(2, |cols| {
+            {
+                let ui = &mut cols[0];
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("<").size(20.0))
+                                .min_size(egui::vec2(40.0, 38.0)),
+                        )
+                        .clicked()
+                    {
+                        shift_month(&mut year, &mut month, -1);
+                        changed = true;
+                    }
+                    ui.label(
+                        RichText::new(format!("{} {}", month_name(month), year))
+                            .size(26.0)
+                            .strong()
+                            .color(c.accent),
+                    );
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new(">").size(20.0))
+                                .min_size(egui::vec2(40.0, 38.0)),
+                        )
+                        .clicked()
+                    {
+                        shift_month(&mut year, &mut month, 1);
+                        changed = true;
+                    }
+                    if ui.button(RichText::new("Сегодня").size(16.0)).clicked() {
+                        year = today.year();
+                        month = today.month();
+                        changed = true;
+                    }
+                });
+
+                let days = days_in_month(year, month);
+                let offset = NaiveDate::from_ymd_opt(year, month, 1)
+                    .map(|d| d.weekday().num_days_from_monday())
+                    .unwrap_or(0);
+                let relapses: Vec<bool> = if let Some(v) = &self.vault {
+                    (1..=days)
+                        .map(|d| {
+                            NaiveDate::from_ymd_opt(year, month, d)
+                                .and_then(|date| v.data.entry(date))
+                                .is_some()
+                        })
+                        .collect()
+                } else {
+                    vec![false; days as usize]
+                };
+
+                ui.add_space(8.0);
+                egui::Grid::new("calendar_grid")
+                    .num_columns(7)
+                    .spacing([8.0, 8.0])
+                    .show(ui, |ui| {
+                        for wd in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] {
+                            ui.label(RichText::new(wd).size(14.0).strong().color(c.muted));
+                        }
+                        ui.end_row();
+                        let mut col: u32 = 0;
+                        for _ in 0..offset {
+                            ui.label("");
+                            col += 1;
+                        }
+                        for day in 1..=days {
+                            let date = NaiveDate::from_ymd_opt(year, month, day).unwrap();
+                            let is_relapse =
+                                relapses.get((day - 1) as usize).copied().unwrap_or(false);
+                            let mut text = RichText::new(format!("{day}")).size(17.0);
+                            if is_relapse {
+                                text = text.color(c.danger).strong();
+                            }
+                            if date == today {
+                                text = text.underline();
+                            }
+                            let mut btn =
+                                egui::Button::new(text).min_size(egui::vec2(62.0, 46.0));
+                            if selected == Some(date) {
+                                btn = btn
+                                    .fill(c.accent.gamma_multiply(0.28))
+                                    .stroke(Stroke::new(1.5_f32, c.accent));
+                            } else if is_relapse {
+                                btn = btn
+                                    .fill(c.danger.gamma_multiply(0.12))
+                                    .stroke(Stroke::new(1.0_f32, c.danger.gamma_multiply(0.55)));
+                            }
+                            if ui.add(btn).clicked() {
+                                clicked = Some(date);
+                            }
+                            col += 1;
+                            if col % 7 == 0 {
+                                ui.end_row();
+                            }
+                        }
+                        if col % 7 != 0 {
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Красным — срыв. Подчёркнут — сегодня.")
+                        .size(13.0)
+                        .color(c.muted),
+                );
+            }
+
+            if changed {
+                self.view_year = year;
+                self.view_month = month;
+            }
+            if let Some(d) = clicked {
+                self.selected_day = Some(d);
+                let e = self.vault.as_ref().and_then(|v| v.data.entry(d)).cloned();
+                self.trigger_input = e.as_ref().map(|x| x.trigger.clone()).unwrap_or_default();
+                self.note_input = e.as_ref().map(|x| x.note.clone()).unwrap_or_default();
+            }
+
+            {
+                let ui = &mut cols[1];
+                self.day_card(ui, c);
+            }
+        });
+    }
+
+    fn day_card(&mut self, ui: &mut egui::Ui, c: Colors) {
+        let selected = self.selected_day;
+        let entry = selected.and_then(|d| self.vault.as_ref().and_then(|v| v.data.entry(d)).cloned());
+
+        egui::Frame::none()
+            .fill(c.card)
+            .rounding(Rounding::same(16.0))
+            .inner_margin(Margin::same(20.0))
+            .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let Some(date) = selected else {
+                    ui.label(RichText::new("День не выбран").size(24.0).strong().color(c.accent));
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "Нажми на дату в календаре — здесь появятся статус, причина срыва и заметка.",
+                        )
+                        .size(16.0)
+                        .color(c.muted),
+                    );
+                    ui.add_space(16.0);
+                    let (text, source) = content::QUOTES[self.quote_idx % content::QUOTES.len()];
+                    ui.label(RichText::new(format!("«{text}»")).size(17.0).italics());
+                    ui.label(RichText::new(format!("— {source}")).size(14.0).color(c.accent));
+                    return;
+                };
+
+                let mut clear = false;
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(date.format("%d.%m.%Y").to_string())
+                            .size(24.0)
+                            .strong()
+                            .color(c.accent),
+                    );
+                    ui.label(RichText::new(weekday_name(date.weekday())).size(15.0).color(c.muted));
+                    if ui.button(RichText::new("Снять выбор").size(14.0)).clicked() {
+                        clear = true;
+                    }
+                });
+                if clear {
+                    self.selected_day = None;
+                    return;
+                }
+
+                match &entry {
+                    Some(e) => {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(if e.trigger.trim().is_empty() && e.note.trim().is_empty() {
+                                "Срыв отмечен без подробностей."
+                            } else {
+                                "Срыв отмечен."
+                            })
+                            .size(16.0)
+                            .color(c.danger),
+                        );
+                        if !e.trigger.trim().is_empty() {
+                            ui.label(
+                                RichText::new(format!("Сподвигло: {}", e.trigger)).size(16.0),
+                            );
+                        }
+                        if !e.note.trim().is_empty() {
+                            ui.label(RichText::new(format!("Заметка: {}", e.note)).size(16.0));
+                        }
+                    }
+                    None => {
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new("Этот день чист.")
+                                .size(16.0)
+                                .italics()
+                                .color(c.muted),
+                        );
+                    }
+                }
+
+                ui.add_space(12.0);
+                ui.label(RichText::new("Что сподвигло к срыву").size(15.0).strong());
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.trigger_input)
+                        .desired_width(f32::INFINITY)
+                        .margin(egui::Margin::symmetric(12.0, 11.0))
+                        .hint_text(hint_text("Усталость, стресс, скука...", c)),
+                );
+                ui.add_space(8.0);
+                ui.label(RichText::new("Заметка: что чувствовал и что помогло бы").size(15.0).strong());
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.note_input)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(4),
+                );
+                ui.add_space(10.0);
+                let width = ui.available_width();
+                if ui
+                    .add_sized(
+                        [width, 44.0],
+                        egui::Button::new(
+                            RichText::new("Отметить срыв / сохранить запись").size(17.0),
+                        )
+                        .fill(c.danger.gamma_multiply(0.18)),
+                    )
+                    .clicked()
+                {
+                    self.mark_relapse(date);
+                }
+                if entry.is_some() {
+                    if ui
+                        .add_sized(
+                            [width, 38.0],
+                            egui::Button::new(RichText::new("Удалить отметку").size(16.0)),
+                        )
+                        .clicked()
+                    {
+                        self.remove_relapse(date);
+                    }
+                }
+            });
+    }
+
+    fn emergency_ui(&mut self, ui: &mut egui::Ui) {
+        let c = self.colors();
+        ui.horizontal(|ui| {
+            ui.heading("Скорая помощь");
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Волна накроет и уйдёт. Твоя задача — переждать.")
+                    .size(16.0)
+                    .italics()
+                    .color(c.muted),
+            );
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Дыхание 4–7–8").size(17.0))
+                        .min_size(egui::vec2(180.0, 42.0)),
+                )
+                .clicked()
+            {
+                self.breath = Some(Breath {
+                    started: Instant::now(),
+                });
+            }
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Другое слово Писания").size(17.0))
+                        .min_size(egui::vec2(210.0, 42.0)),
+                )
+                .clicked()
+            {
+                self.quote_idx = (self.quote_idx + 1) % content::QUOTES.len();
+            }
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Я справился").size(17.0))
+                        .min_size(egui::vec2(160.0, 42.0))
+                        .fill(c.accent.gamma_multiply(0.22)),
+                )
+                .clicked()
+            {
+                self.victory();
+            }
+            if self.breath.is_some()
+                && ui
+                    .add(
+                        egui::Button::new(RichText::new("Стоп").size(15.0))
+                            .min_size(egui::vec2(70.0, 42.0)),
+                    )
+                    .clicked()
+            {
+                self.breath = None;
+            }
+        });
+
+        let mut clear_victory = false;
+        if let Some(t) = self.victory_at {
+            if t.elapsed() < std::time::Duration::from_secs(4) {
+                if let Some(v) = &self.vault {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "+ Победа записана. Всего побед: {}",
+                            v.data.victories
+                        ))
+                        .size(16.0)
+                        .strong()
+                        .color(c.accent),
+                    );
+                }
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(200));
+            } else {
+                clear_victory = true;
+            }
+        }
+        if clear_victory {
+            self.victory_at = None;
+        }
+
+        let mut stop = false;
+        if let Some(b) = &self.breath {
+            let elapsed = b.started.elapsed().as_secs();
+            if elapsed >= 38 {
+                stop = true;
+            } else {
+                let pos = elapsed % 19;
+                let (label, left) = if pos < 4 {
+                    ("Вдох через нос", 4 - pos)
+                } else if pos < 11 {
+                    ("Задержка", 11 - pos)
+                } else {
+                    ("Выдох через рот", 19 - pos)
+                };
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(14.0))
+                    .inner_margin(Margin::same(16.0))
+                    .stroke(Stroke::new(1.0_f32, c.accent.gamma_multiply(0.4)))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(label).size(28.0).strong().color(c.accent));
+                            ui.label(RichText::new(format!("{left} сек")).size(22.0).color(c.muted));
+                        });
+                        ui.label(
+                            RichText::new(format!("Круг {} из 2", elapsed / 19 + 1))
+                                .size(14.0)
+                                .color(c.muted),
+                        );
+                    });
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(150));
+            }
+        }
+        if stop {
+            self.breath = None;
+        }
+
+        ui.add_space(8.0);
+        ui.columns(2, |cols| {
+            {
+                let ui = &mut cols[0];
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let (text, source) =
+                            content::QUOTES[self.quote_idx % content::QUOTES.len()];
+                        ui.label(RichText::new("СЛОВО ПИСАНИЯ").size(13.0).strong().color(c.muted));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(format!("«{text}»")).size(19.0).italics());
+                        ui.label(
+                            RichText::new(format!("— {source}")).size(15.0).color(c.accent),
+                        );
+                    });
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Что сделать прямо сейчас")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        ui.add_space(2.0);
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        for (i, action) in content::ACTIONS.iter().enumerate() {
+                            ui.label(RichText::new(format!("{}. {action}", i + 1)).size(15.0));
+                        }
+                    });
+            }
+            {
+                let ui = &mut cols[1];
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Молитва")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        for (title, text) in content::PRAYERS.iter() {
+                            ui.collapsing(*title, |ui| {
+                                ui.label(RichText::new(*text).size(16.0));
+                            });
+                        }
+                    });
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Заземление 5–4–3–2–1")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        for (title, hint) in content::GROUNDING.iter() {
+                            ui.label(RichText::new(*title).size(16.0).strong());
+                            ui.label(RichText::new(*hint).size(15.0).color(c.muted));
+                            ui.add_space(2.0);
+                        }
+                    });
+            }
+        });
+    }
+
+    fn journal_ui(&mut self, ui: &mut egui::Ui) {
+        let c = self.colors();
+        let (started, current, best, total, victories, entries): (
+            String,
+            i64,
+            i64,
+            usize,
+            u32,
+            Vec<(String, Entry)>,
+        ) = if let Some(v) = &self.vault {
+            (
+                v.data.started.clone(),
+                v.data.current_streak(),
+                v.data.best_streak(),
+                v.data.relapses.len(),
+                v.data.victories,
+                v.data
+                    .relapses
+                    .iter()
+                    .rev()
+                    .map(|(k, e)| (k.clone(), e.clone()))
+                    .collect(),
+            )
+        } else {
+            (String::new(), 0, 0, 0, 0, Vec::new())
+        };
+
+        ui.heading("Журнал");
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            stat_chip(ui, c, "дней без срыва", current.to_string());
+            stat_chip(ui, c, "лучшая серия", best.to_string());
+            stat_chip(ui, c, "срывов", total.to_string());
+            stat_chip(ui, c, "побед", victories.to_string());
+        });
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!("Путь начат: {started}"))
+                .size(14.0)
+                .color(c.muted),
+        );
+        ui.separator();
+        ui.add_space(2.0);
+        ui.label(RichText::new("Записи").size(18.0).strong().color(c.accent));
+
+        if entries.is_empty() {
+            ui.label(
+                RichText::new("Журнал пуст. Это хорошая новость.")
+                    .size(18.0)
+                    .italics(),
+            );
+            return;
+        }
+
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (date, e) in entries {
+                    egui::Frame::none()
+                        .fill(c.card)
+                        .rounding(Rounding::same(12.0))
+                        .inner_margin(Margin::same(16.0))
+                        .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let pretty = NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+                                .map(|d| d.format("%d.%m.%Y").to_string())
+                                .unwrap_or_else(|_| date.clone());
+                            ui.label(RichText::new(pretty).size(18.0).strong().color(c.accent));
+                            if !e.trigger.trim().is_empty() {
+                                ui.label(
+                                    RichText::new(format!("Сподвигло: {}", e.trigger)).size(16.0),
+                                );
+                            }
+                            if !e.note.trim().is_empty() {
+                                ui.label(RichText::new(format!("Заметка: {}", e.note)).size(16.0));
+                            }
+                        });
+                    ui.add_space(8.0);
+                }
+            });
+    }
+
+    fn settings_ui(&mut self, ui: &mut egui::Ui) {
+        let c = self.colors();
+        let theme = self.vault.as_ref().map(|v| v.data.theme).unwrap_or(Theme::Dark);
+        ui.heading("Настройки");
+        ui.add_space(6.0);
+        ui.columns(2, |cols| {
+            {
+                let ui = &mut cols[0];
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Оформление")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Тема:").size(16.0));
+                            if ui
+                                .selectable_label(
+                                    theme == Theme::Dark,
+                                    RichText::new("Тёмная").size(16.0),
+                                )
+                                .clicked()
+                                && theme != Theme::Dark
+                            {
+                                self.set_theme(Theme::Dark);
+                            }
+                            if ui
+                                .selectable_label(
+                                    theme == Theme::Light,
+                                    RichText::new("Светлая").size(16.0),
+                                )
+                                .clicked()
+                                && theme != Theme::Light
+                            {
+                                self.set_theme(Theme::Light);
+                            }
+                        });
+                    });
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Смена пароля")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Пароль не хранится: он превращается в ключ шифрования. Забудешь — данные не вернуть.",
+                            )
+                            .size(14.0)
+                            .color(c.muted),
+                        );
+                        ui.add_space(6.0);
+                        let w = ui.available_width();
+                        ui.add_sized(
+                            [w, 40.0],
+                            egui::TextEdit::singleline(&mut self.old_pw)
+                                .password(true)
+                                .margin(egui::Margin::symmetric(12.0, 9.0))
+                                .hint_text(hint_text("Текущий пароль", c)),
+                        );
+                        ui.add_space(6.0);
+                        ui.add_sized(
+                            [w, 40.0],
+                            egui::TextEdit::singleline(&mut self.new_pw)
+                                .password(true)
+                                .margin(egui::Margin::symmetric(12.0, 9.0))
+                                .hint_text(hint_text(
+                                    "Новый пароль, минимум 8 символов",
+                                    c,
+                                )),
+                        );
+                        ui.add_space(6.0);
+                        ui.add_sized(
+                            [w, 40.0],
+                            egui::TextEdit::singleline(&mut self.new_pw2)
+                                .password(true)
+                                .margin(egui::Margin::symmetric(12.0, 9.0))
+                                .hint_text(hint_text("Повтори новый пароль", c)),
+                        );
+                        ui.add_space(8.0);
+                        if ui
+                            .add_sized(
+                                [w, 40.0],
+                                egui::Button::new(RichText::new("Сменить пароль").size(16.0)),
+                            )
+                            .clicked()
+                        {
+                            self.change_password();
+                        }
+                        if !self.password_msg.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(&self.password_msg).size(14.0).color(c.accent),
+                            );
+                        }
+                    });
+            }
+            {
+                let ui = &mut cols[1];
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Приватность")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Файл хранилища лежит в %APPDATA%\\svetilnik\\vault.dat. Внутри — только шифротекст AES-256-GCM. Ключ выводится из пароля через Argon2id и нигде не сохраняется.",
+                            )
+                            .size(15.0)
+                            .color(c.muted),
+                        );
+                    });
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(c.card)
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Горячие клавиши")
+                                .size(20.0)
+                                .strong()
+                                .color(c.accent),
+                        );
+                        ui.add_space(2.0);
+                        let items = [
+                            ("Ctrl+1…4", "вкладки"),
+                            ("Ctrl+E", "скорая"),
+                            ("Ctrl+L", "блокировка"),
+                            ("Ctrl+Q", "выход"),
+                            ("Enter", "вход"),
+                        ];
+                        egui::Grid::new("hotkeys_grid")
+                            .num_columns(2)
+                            .spacing([28.0, 6.0])
+                            .show(ui, |ui| {
+                                for (i, (keys, action)) in items.iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(*keys)
+                                                .monospace()
+                                                .size(14.0)
+                                                .color(c.accent),
+                                        );
+                                        ui.label(
+                                            RichText::new(*action).size(14.0).color(c.muted),
+                                        );
+                                    });
+                                    if i % 2 == 1 {
+                                        ui.end_row();
+                                    }
+                                }
+                                if items.len() % 2 != 0 {
+                                    ui.end_row();
+                                }
+                            });
+                    });
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(c.danger.gamma_multiply(0.12))
+                    .rounding(Rounding::same(16.0))
+                    .inner_margin(Margin::same(18.0))
+                    .stroke(Stroke::new(1.0_f32, c.danger.gamma_multiply(0.45)))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Очистка данных")
+                                .size(20.0)
+                                .strong()
+                                .color(c.danger),
+                        );
+                        ui.label(
+                            RichText::new("Удалит все записи, заметки и статистику. Отменить будет нельзя.")
+                                .size(14.0)
+                                .color(c.muted),
+                        );
+                        ui.add_space(6.0);
+                        let w = ui.available_width();
+                        ui.add_sized(
+                            [w, 40.0],
+                            egui::TextEdit::singleline(&mut self.wipe_confirm)
+                                .margin(egui::Margin::symmetric(12.0, 9.0))
+                                .hint_text(hint_text(
+                                    "Напиши УДАЛИТЬ для подтверждения",
+                                    c,
+                                )),
+                        );
+                        ui.add_space(8.0);
+                        if ui
+                            .add_sized(
+                                [w, 40.0],
+                                egui::Button::new(RichText::new("Очистить журнал").size(16.0))
+                                    .fill(c.danger.gamma_multiply(0.2)),
+                            )
+                            .clicked()
+                        {
+                            self.wipe();
+                        }
+                        if !self.wipe_msg.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(&self.wipe_msg).size(14.0).color(c.muted),
+                            );
+                        }
+                    });
+            }
+        });
+    }
+
+    fn handle_hotkeys(&mut self, ctx: &egui::Context) {
+        let ctrl = egui::Modifiers::CTRL;
+        if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::Num1)) {
+            self.tab = Tab::Calendar;
+        }
+        if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::Num2))
+            || ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::E))
+        {
+            self.tab = Tab::Emergency;
+        }
+        if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::Num3)) {
+            self.tab = Tab::Journal;
+        }
+        if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::Num4)) {
+            self.tab = Tab::Settings;
+        }
+        if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::L)) {
+            self.lock();
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(ctrl, egui::Key::Q)) {
+            self.lock();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    fn try_unlock(&mut self) {
+        let path = self.data_path.clone();
+        let pw = self.password.clone();
+        match Vault::open(&path, &pw) {
+            Ok(v) => {
+                let today = model::today();
+                self.view_year = today.year();
+                self.view_month = today.month();
+                let entry = v.data.entry(today).cloned();
+                self.trigger_input = entry
+                    .as_ref()
+                    .map(|x| x.trigger.clone())
+                    .unwrap_or_default();
+                self.note_input = entry.as_ref().map(|x| x.note.clone()).unwrap_or_default();
+                self.vault = Some(v);
+                self.selected_day = Some(today);
+                self.focus_password = false;
+                self.error.clear();
+                self.password.clear();
+            }
+            Err(_) => {
+                self.error = "Неверный пароль или повреждённое хранилище.".into();
+                self.password.clear();
+            }
+        }
+    }
+
+    fn try_create(&mut self) {
+        if self.password.chars().count() < 8 {
+            self.error = "Пароль должен быть не короче 8 символов.".into();
+            return;
+        }
+        if self.password != self.password2 {
+            self.error = "Пароли не совпадают.".into();
+            return;
+        }
+        let path = self.data_path.clone();
+        let pw = self.password.clone();
+        match Vault::create(&path, &pw) {
+            Ok(v) => {
+                self.vault = Some(v);
+                self.password.clear();
+                self.password2.clear();
+                self.error.clear();
+            }
+            Err(e) => self.error = format!("{e:#}"),
+        }
+    }
+
+    fn lock(&mut self) {
+        let _ = self.vault.as_ref().map(|v| v.save());
+        self.vault = None;
+        self.password.clear();
+        self.password2.clear();
+        self.old_pw.clear();
+        self.new_pw.clear();
+        self.new_pw2.clear();
+        self.password_msg.clear();
+        self.wipe_msg.clear();
+        self.selected_day = None;
+        self.breath = None;
+        self.victory_at = None;
+        self.focus_password = true;
+        self.error.clear();
+        self.tab = Tab::Calendar;
+    }
+
+    fn mark_relapse(&mut self, date: NaiveDate) {
+        let trigger = self.trigger_input.trim().to_string();
+        let note = self.note_input.trim().to_string();
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.data.mark_relapse(date, trigger, note);
+            v.save()
+        } else {
+            Ok(())
+        };
+        if let Err(e) = res {
+            self.error = format!("{e:#}");
+        }
+        self.trigger_input.clear();
+        self.note_input.clear();
+    }
+
+    fn remove_relapse(&mut self, date: NaiveDate) {
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.data.remove_relapse(date);
+            v.save()
+        } else {
+            Ok(())
+        };
+        if let Err(e) = res {
+            self.error = format!("{e:#}");
+        }
+        self.trigger_input.clear();
+        self.note_input.clear();
+    }
+
+    fn victory(&mut self) {
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.data.victories += 1;
+            v.save()
+        } else {
+            Ok(())
+        };
+        if let Err(e) = res {
+            self.error = format!("{e:#}");
+        }
+        self.victory_at = Some(Instant::now());
+    }
+
+    fn set_theme(&mut self, theme: Theme) {
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.data.theme = theme;
+            v.save()
+        } else {
+            Ok(())
+        };
+        if let Err(e) = res {
+            self.error = format!("{e:#}");
+        }
+    }
+
+    fn change_password(&mut self) {
+        self.password_msg.clear();
+        if self.new_pw.chars().count() < 8 {
+            self.password_msg = "Новый пароль короче 8 символов.".into();
+            return;
+        }
+        if self.new_pw != self.new_pw2 {
+            self.password_msg = "Пароли не совпадают.".into();
+            return;
+        }
+        let path = self.data_path.clone();
+        let old = self.old_pw.clone();
+        if Vault::open(&path, &old).is_err() {
+            self.password_msg = "Текущий пароль неверен.".into();
+            return;
+        }
+        let new_pw = self.new_pw.clone();
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.change_password(&new_pw)
+        } else {
+            Ok(())
+        };
+        match res {
+            Ok(()) => {
+                self.password_msg = "Пароль изменён, хранилище перешифровано.".into();
+                self.old_pw.clear();
+                self.new_pw.clear();
+                self.new_pw2.clear();
+            }
+            Err(e) => self.password_msg = format!("{e:#}"),
+        }
+    }
+
+    fn wipe(&mut self) {
+        if self.wipe_confirm.trim() != "УДАЛИТЬ" {
+            self.wipe_msg = "Для очистки напиши УДАЛИТЬ заглавными буквами.".into();
+            return;
+        }
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.data.relapses.clear();
+            v.data.victories = 0;
+            v.data.started = model::today().format("%Y-%m-%d").to_string();
+            v.save()
+        } else {
+            Ok(())
+        };
+        match res {
+            Ok(()) => {
+                self.wipe_msg = "Журнал очищен. Начинаем заново.".into();
+                self.wipe_confirm.clear();
+            }
+            Err(e) => self.wipe_msg = format!("{e:#}"),
+        }
+    }
+}
+
+impl eframe::App for SvetilnikApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.apply_theme(ctx);
+        if self.vault.is_none() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if self.data_path.exists() {
+                    self.try_unlock();
+                } else {
+                    self.try_create();
+                }
+            }
+            self.unlock_ui(ctx);
+            return;
+        }
+        self.handle_hotkeys(ctx);
+        if self.vault.is_some() {
+            self.main_ui(ctx);
+        }
+    }
+}
+
+fn mix(base: Color32, tint: Color32, amount: f32) -> Color32 {
+    let a = amount.clamp(0.0, 1.0);
+    let r = (base.r() as f32 * (1.0 - a) + tint.r() as f32 * a).round() as u8;
+    let g = (base.g() as f32 * (1.0 - a) + tint.g() as f32 * a).round() as u8;
+    let b = (base.b() as f32 * (1.0 - a) + tint.b() as f32 * a).round() as u8;
+    Color32::from_rgb(r, g, b)
+}
+
+fn hint_text(text: &str, c: Colors) -> RichText {
+    RichText::new(text)
+        .size(15.0)
+        .italics()
+        .color(Color32::from_rgba_unmultiplied(
+            c.muted.r(),
+            c.muted.g(),
+            c.muted.b(),
+            120,
+        ))
+}
+
+fn stat_chip(ui: &mut egui::Ui, c: Colors, label: &str, value: String) {
+    egui::Frame::none()
+        .fill(c.card)
+        .rounding(Rounding::same(12.0))
+        .inner_margin(Margin::symmetric(16.0, 10.0))
+        .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.2)))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(value).size(24.0).strong().color(c.accent));
+                ui.label(RichText::new(label).size(13.0).color(c.muted));
+            });
+        });
+}
+
+fn data_path() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("svetilnik")
+        .join("vault.dat")
+}
+
+fn shift_month(year: &mut i32, month: &mut u32, delta: i32) {
+    let idx = *year * 12 + (*month as i32 - 1) + delta;
+    *year = idx.div_euclid(12);
+    *month = (idx.rem_euclid(12) + 1) as u32;
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    let (ny, nm) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    NaiveDate::from_ymd_opt(ny, nm, 1)
+        .and_then(|d| d.pred_opt())
+        .map(|d| d.day())
+        .unwrap_or(30)
+}
+
+fn month_name(month: u32) -> &'static str {
+    match month {
+        1 => "Январь",
+        2 => "Февраль",
+        3 => "Март",
+        4 => "Апрель",
+        5 => "Май",
+        6 => "Июнь",
+        7 => "Июль",
+        8 => "Август",
+        9 => "Сентябрь",
+        10 => "Октябрь",
+        11 => "Ноябрь",
+        12 => "Декабрь",
+        _ => "",
+    }
+}
+
+fn weekday_name(weekday: Weekday) -> &'static str {
+    match weekday {
+        Weekday::Mon => "понедельник",
+        Weekday::Tue => "вторник",
+        Weekday::Wed => "среда",
+        Weekday::Thu => "четверг",
+        Weekday::Fri => "пятница",
+        Weekday::Sat => "суббота",
+        Weekday::Sun => "воскресенье",
+    }
+}
