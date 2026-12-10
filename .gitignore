@@ -1,5 +1,7 @@
 /target
 *.tmp
+vault.dat
+svetilnik.lang
 .DS_Store
 Thumbs.db
 .idea/
