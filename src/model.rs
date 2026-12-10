@@ -9,6 +9,57 @@ pub enum Theme {
     Dark,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Language {
+    #[default]
+    Ru,
+    En,
+    Hy,
+    El,
+    Zh,
+}
+
+impl Language {
+    pub const ALL: [Language; 5] = [
+        Language::Ru,
+        Language::En,
+        Language::Hy,
+        Language::El,
+        Language::Zh,
+    ];
+
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Language::Ru => "Русский",
+            Language::En => "English",
+            Language::Hy => "Հայերեն",
+            Language::El => "Ελληνικά",
+            Language::Zh => "中文",
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::Ru => "ru",
+            Language::En => "en",
+            Language::Hy => "hy",
+            Language::El => "el",
+            Language::Zh => "zh",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim() {
+            "ru" => Some(Language::Ru),
+            "en" => Some(Language::En),
+            "hy" => Some(Language::Hy),
+            "el" => Some(Language::El),
+            "zh" => Some(Language::Zh),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 pub struct Entry {
     pub trigger: String,
@@ -18,6 +69,8 @@ pub struct Entry {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AppData {
     pub theme: Theme,
+    #[serde(default)]
+    pub language: Language,
     pub started: String,
     pub relapses: BTreeMap<String, Entry>,
     pub victories: u32,
@@ -35,6 +88,7 @@ impl AppData {
     pub fn new() -> Self {
         Self {
             theme: Theme::Dark,
+            language: Language::Ru,
             started: today().format("%Y-%m-%d").to_string(),
             relapses: BTreeMap::new(),
             victories: 0,

@@ -1,13 +1,13 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use eframe::egui;
 use egui::{Color32, FontFamily, FontId, Margin, RichText, Rounding, Stroke, TextStyle};
 
-use crate::content;
 use crate::crypto::Vault;
-use crate::model::{self, Entry, Theme};
+use crate::i18n::{self, Key};
+use crate::model::{self, Entry, Language, Theme};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -74,14 +74,18 @@ pub struct SvetilnikApp {
     wipe_confirm: String,
     focus_password: bool,
     victory_at: Option<Instant>,
+    ui_language: Language,
 }
 
 impl SvetilnikApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>, custom_path: Option<PathBuf>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, custom_path: Option<PathBuf>) -> Self {
+        install_fonts(&cc.egui_ctx);
         let today = model::today();
+        let path = custom_path.unwrap_or_else(data_path);
+        let ui_language = read_language(&path).unwrap_or_default();
         Self {
             vault: None,
-            data_path: custom_path.unwrap_or_else(data_path),
+            data_path: path,
             password: String::new(),
             password2: String::new(),
             error: String::new(),
@@ -101,7 +105,31 @@ impl SvetilnikApp {
             wipe_confirm: String::new(),
             focus_password: true,
             victory_at: None,
+            ui_language,
         }
+    }
+
+    fn lang(&self) -> Language {
+        self.vault
+            .as_ref()
+            .map(|v| v.data.language)
+            .unwrap_or(self.ui_language)
+    }
+
+    fn set_language(&mut self, lang: Language) {
+        self.ui_language = lang;
+        let res = if let Some(v) = self.vault.as_mut() {
+            v.data.language = lang;
+            v.save()
+        } else {
+            Ok(())
+        };
+        if let Err(e) = res {
+            self.error = format!("{e:#}");
+        }
+        write_language(&self.data_path, lang);
+        self.password_msg.clear();
+        self.wipe_msg.clear();
     }
 
     fn colors(&self) -> Colors {
@@ -192,23 +220,22 @@ impl SvetilnikApp {
 
     fn unlock_ui(&mut self, ctx: &egui::Context) {
         let c = self.colors();
+        let lang = self.lang();
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(42.0);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("СВЕТИЛЬНИК").size(46.0).strong().color(c.accent));
                 ui.label(
-                    RichText::new("хранитель чистоты и трезвения")
+                    RichText::new(i18n::t(lang, Key::Tagline))
                         .size(18.0)
                         .italics()
                         .color(c.muted),
                 );
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(
-                        "Личный календарь. Всё, что ты запишешь, зашифровано и останется на этом компьютере.",
-                    )
-                    .size(15.0)
-                    .color(c.muted),
+                    RichText::new(i18n::t(lang, Key::UnlockIntro))
+                        .size(15.0)
+                        .color(c.muted),
                 );
             });
             ui.add_space(26.0);
@@ -221,10 +248,14 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(420.0);
                         if self.data_path.exists() {
-                            ui.label(RichText::new("Вход в хранилище").size(24.0).strong());
+                            ui.label(
+                                RichText::new(i18n::t(lang, Key::LoginTitle))
+                                    .size(24.0)
+                                    .strong(),
+                            );
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("Введи пароль, чтобы открыть данные.")
+                                RichText::new(i18n::t(lang, Key::LoginHint))
                                     .size(15.0)
                                     .color(c.muted),
                             );
@@ -234,7 +265,7 @@ impl SvetilnikApp {
                                 egui::TextEdit::singleline(&mut self.password)
                                     .password(true)
                                     .margin(egui::Margin::symmetric(12.0, 11.0))
-                                    .hint_text(hint_text("Пароль", c)),
+                                    .hint_text(hint_text(i18n::t(lang, Key::Password), c)),
                             );
                             if self.focus_password {
                                 resp.request_focus();
@@ -244,7 +275,9 @@ impl SvetilnikApp {
                             if ui
                                 .add_sized(
                                     [420.0, 46.0],
-                                    egui::Button::new(RichText::new("Открыть").size(19.0)),
+                                    egui::Button::new(
+                                        RichText::new(i18n::t(lang, Key::Open)).size(19.0),
+                                    ),
                                 )
                                 .clicked()
                             {
@@ -252,15 +285,19 @@ impl SvetilnikApp {
                             }
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("Enter — открыть")
+                                RichText::new(i18n::t(lang, Key::EnterOpen))
                                     .size(13.0)
                                     .color(c.muted),
                             );
                         } else {
-                            ui.label(RichText::new("Первый запуск").size(24.0).strong());
+                            ui.label(
+                                RichText::new(i18n::t(lang, Key::FirstRun))
+                                    .size(24.0)
+                                    .strong(),
+                            );
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("Придумай пароль. Он нигде не хранится — забудешь, данные не вернуть.")
+                                RichText::new(i18n::t(lang, Key::FirstRunHint))
                                     .size(15.0)
                                     .color(c.muted),
                             );
@@ -271,7 +308,7 @@ impl SvetilnikApp {
                                     .password(true)
                                     .margin(egui::Margin::symmetric(12.0, 11.0))
                                     .hint_text(hint_text(
-                                        "Новый пароль, минимум 8 символов",
+                                        i18n::t(lang, Key::NewPassword),
                                         c,
                                     )),
                             );
@@ -285,13 +322,18 @@ impl SvetilnikApp {
                                 egui::TextEdit::singleline(&mut self.password2)
                                     .password(true)
                                     .margin(egui::Margin::symmetric(12.0, 11.0))
-                                    .hint_text(hint_text("Повтори пароль", c)),
+                                    .hint_text(hint_text(
+                                        i18n::t(lang, Key::RepeatPassword),
+                                        c,
+                                    )),
                             );
                             ui.add_space(12.0);
                             if ui
                                 .add_sized(
                                     [420.0, 46.0],
-                                    egui::Button::new(RichText::new("Создать хранилище").size(19.0)),
+                                    egui::Button::new(
+                                        RichText::new(i18n::t(lang, Key::CreateVault)).size(19.0),
+                                    ),
                                 )
                                 .clicked()
                             {
@@ -299,7 +341,7 @@ impl SvetilnikApp {
                             }
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new("Enter — создать хранилище")
+                                RichText::new(i18n::t(lang, Key::EnterCreate))
                                     .size(13.0)
                                     .color(c.muted),
                             );
@@ -315,6 +357,7 @@ impl SvetilnikApp {
 
     fn main_ui(&mut self, ctx: &egui::Context) {
         let c = self.colors();
+        let lang = self.lang();
         egui::TopBottomPanel::top("header")
             .frame(
                 egui::Frame::none()
@@ -332,10 +375,26 @@ impl SvetilnikApp {
                     );
                     ui.add_space(26.0);
                     let tabs = [
-                        (Tab::Calendar, "Календарь", "Ctrl+1"),
-                        (Tab::Emergency, "Скорая помощь", "Ctrl+2 или Ctrl+E"),
-                        (Tab::Journal, "Журнал", "Ctrl+3"),
-                        (Tab::Settings, "Настройки", "Ctrl+4"),
+                        (
+                            Tab::Calendar,
+                            i18n::t(lang, Key::TabCalendar),
+                            "Ctrl+1",
+                        ),
+                        (
+                            Tab::Emergency,
+                            i18n::t(lang, Key::TabEmergency),
+                            i18n::t(lang, Key::HintCtrl2),
+                        ),
+                        (
+                            Tab::Journal,
+                            i18n::t(lang, Key::TabJournal),
+                            "Ctrl+3",
+                        ),
+                        (
+                            Tab::Settings,
+                            i18n::t(lang, Key::TabSettings),
+                            "Ctrl+4",
+                        ),
                     ];
                     for (tab, name, hint) in tabs {
                         let selected = self.tab == tab;
@@ -354,7 +413,9 @@ impl SvetilnikApp {
                     ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
-                            let lock_resp = ui.button(RichText::new("Заблокировать").size(16.0));
+                            let lock_resp = ui.button(
+                                RichText::new(i18n::t(lang, Key::Lock)).size(16.0),
+                            );
                             if lock_resp.clicked() {
                                 do_lock = true;
                             }
@@ -369,10 +430,22 @@ impl SvetilnikApp {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         for (label, value) in [
-                            ("Дней без срыва", v.data.current_streak().to_string()),
-                            ("Лучшая серия", v.data.best_streak().to_string()),
-                            ("Срывов", v.data.relapses.len().to_string()),
-                            ("Побед", v.data.victories.to_string()),
+                            (
+                                i18n::t(lang, Key::StatDays),
+                                v.data.current_streak().to_string(),
+                            ),
+                            (
+                                i18n::t(lang, Key::StatBest),
+                                v.data.best_streak().to_string(),
+                            ),
+                            (
+                                i18n::t(lang, Key::StatRelapses),
+                                v.data.relapses.len().to_string(),
+                            ),
+                            (
+                                i18n::t(lang, Key::StatVictories),
+                                v.data.victories.to_string(),
+                            ),
                         ] {
                             ui.label(
                                 RichText::new(format!("{label}: ")).size(15.0).color(c.muted),
@@ -399,15 +472,16 @@ impl SvetilnikApp {
                 ui.horizontal(|ui| {
                     if self.error.is_empty() {
                         ui.label(
-                            RichText::new(
-                                "Данные зашифрованы: AES-256-GCM · Argon2id · пароль не хранится",
-                            )
-                            .size(13.0)
-                            .color(c.muted),
+                            RichText::new(i18n::t(lang, Key::EncryptedNote))
+                                .size(13.0)
+                                .color(c.muted),
                         );
                     } else {
                         ui.colored_label(c.danger, RichText::new(&self.error).size(15.0));
-                        if ui.small_button("Скрыть").clicked() {
+                        if ui
+                            .small_button(RichText::new(i18n::t(lang, Key::Hide)))
+                            .clicked()
+                        {
                             self.error.clear();
                         }
                     }
@@ -432,6 +506,7 @@ impl SvetilnikApp {
 
     fn calendar_ui(&mut self, ui: &mut egui::Ui) {
         let c = self.colors();
+        let lang = self.lang();
         let today = model::today();
         let mut year = self.view_year;
         let mut month = self.view_month;
@@ -454,7 +529,7 @@ impl SvetilnikApp {
                         changed = true;
                     }
                     ui.label(
-                        RichText::new(format!("{} {}", month_name(month), year))
+                        RichText::new(i18n::month_title(lang, month, year))
                             .size(26.0)
                             .strong()
                             .color(c.accent),
@@ -469,7 +544,10 @@ impl SvetilnikApp {
                         shift_month(&mut year, &mut month, 1);
                         changed = true;
                     }
-                    if ui.button(RichText::new("Сегодня").size(16.0)).clicked() {
+                    if ui
+                        .button(RichText::new(i18n::t(lang, Key::Today)).size(16.0))
+                        .clicked()
+                    {
                         year = today.year();
                         month = today.month();
                         changed = true;
@@ -497,8 +575,21 @@ impl SvetilnikApp {
                     .num_columns(7)
                     .spacing([8.0, 8.0])
                     .show(ui, |ui| {
-                        for wd in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] {
-                            ui.label(RichText::new(wd).size(14.0).strong().color(c.muted));
+                        for wd in [
+                            Weekday::Mon,
+                            Weekday::Tue,
+                            Weekday::Wed,
+                            Weekday::Thu,
+                            Weekday::Fri,
+                            Weekday::Sat,
+                            Weekday::Sun,
+                        ] {
+                            ui.label(
+                                RichText::new(i18n::weekday_short(lang, wd))
+                                    .size(14.0)
+                                    .strong()
+                                    .color(c.muted),
+                            );
                         }
                         ui.end_row();
                         let mut col: u32 = 0;
@@ -542,7 +633,7 @@ impl SvetilnikApp {
                     });
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("Красным — срыв. Подчёркнут — сегодня.")
+                    RichText::new(i18n::t(lang, Key::CalendarLegend))
                         .size(13.0)
                         .color(c.muted),
                 );
@@ -567,6 +658,8 @@ impl SvetilnikApp {
     }
 
     fn day_card(&mut self, ui: &mut egui::Ui, c: Colors) {
+        let lang = self.lang();
+        let texts = i18n::texts(lang);
         let selected = self.selected_day;
         let entry = selected.and_then(|d| self.vault.as_ref().and_then(|v| v.data.entry(d)).cloned());
 
@@ -578,17 +671,20 @@ impl SvetilnikApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let Some(date) = selected else {
-                    ui.label(RichText::new("День не выбран").size(24.0).strong().color(c.accent));
+                    ui.label(
+                        RichText::new(i18n::t(lang, Key::DayNotSelected))
+                            .size(24.0)
+                            .strong()
+                            .color(c.accent),
+                    );
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(
-                            "Нажми на дату в календаре — здесь появятся статус, причина срыва и заметка.",
-                        )
-                        .size(16.0)
-                        .color(c.muted),
+                        RichText::new(i18n::t(lang, Key::DayNotSelectedHint))
+                            .size(16.0)
+                            .color(c.muted),
                     );
                     ui.add_space(16.0);
-                    let (text, source) = content::QUOTES[self.quote_idx % content::QUOTES.len()];
+                    let (text, source) = texts.quotes[self.quote_idx % texts.quotes.len()];
                     ui.label(RichText::new(format!("«{text}»")).size(17.0).italics());
                     ui.label(RichText::new(format!("— {source}")).size(14.0).color(c.accent));
                     return;
@@ -602,8 +698,15 @@ impl SvetilnikApp {
                             .strong()
                             .color(c.accent),
                     );
-                    ui.label(RichText::new(weekday_name(date.weekday())).size(15.0).color(c.muted));
-                    if ui.button(RichText::new("Снять выбор").size(14.0)).clicked() {
+                    ui.label(
+                        RichText::new(i18n::weekday_full(lang, date.weekday()))
+                            .size(15.0)
+                            .color(c.muted),
+                    );
+                    if ui
+                        .button(RichText::new(i18n::t(lang, Key::ClearSelection)).size(14.0))
+                        .clicked()
+                    {
                         clear = true;
                     }
                 });
@@ -617,26 +720,38 @@ impl SvetilnikApp {
                         ui.add_space(2.0);
                         ui.label(
                             RichText::new(if e.trigger.trim().is_empty() && e.note.trim().is_empty() {
-                                "Срыв отмечен без подробностей."
+                                i18n::t(lang, Key::RelapseMarkedNoDetails)
                             } else {
-                                "Срыв отмечен."
+                                i18n::t(lang, Key::RelapseMarked)
                             })
                             .size(16.0)
                             .color(c.danger),
                         );
                         if !e.trigger.trim().is_empty() {
                             ui.label(
-                                RichText::new(format!("Сподвигло: {}", e.trigger)).size(16.0),
+                                RichText::new(format!(
+                                    "{} {}",
+                                    i18n::t(lang, Key::TriggerPrefix),
+                                    e.trigger
+                                ))
+                                .size(16.0),
                             );
                         }
                         if !e.note.trim().is_empty() {
-                            ui.label(RichText::new(format!("Заметка: {}", e.note)).size(16.0));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {}",
+                                    i18n::t(lang, Key::NotePrefix),
+                                    e.note
+                                ))
+                                .size(16.0),
+                            );
                         }
                     }
                     None => {
                         ui.add_space(2.0);
                         ui.label(
-                            RichText::new("Этот день чист.")
+                            RichText::new(i18n::t(lang, Key::CleanDay))
                                 .size(16.0)
                                 .italics()
                                 .color(c.muted),
@@ -645,15 +760,23 @@ impl SvetilnikApp {
                 }
 
                 ui.add_space(12.0);
-                ui.label(RichText::new("Что сподвигло к срыву").size(15.0).strong());
+                ui.label(
+                    RichText::new(i18n::t(lang, Key::TriggerLabel))
+                        .size(15.0)
+                        .strong(),
+                );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.trigger_input)
                         .desired_width(f32::INFINITY)
                         .margin(egui::Margin::symmetric(12.0, 11.0))
-                        .hint_text(hint_text("Усталость, стресс, скука...", c)),
+                        .hint_text(hint_text(i18n::t(lang, Key::TriggerHint), c)),
                 );
                 ui.add_space(8.0);
-                ui.label(RichText::new("Заметка: что чувствовал и что помогло бы").size(15.0).strong());
+                ui.label(
+                    RichText::new(i18n::t(lang, Key::NoteLabel))
+                        .size(15.0)
+                        .strong(),
+                );
                 ui.add(
                     egui::TextEdit::multiline(&mut self.note_input)
                         .desired_width(f32::INFINITY)
@@ -665,7 +788,7 @@ impl SvetilnikApp {
                     .add_sized(
                         [width, 44.0],
                         egui::Button::new(
-                            RichText::new("Отметить срыв / сохранить запись").size(17.0),
+                            RichText::new(i18n::t(lang, Key::MarkButton)).size(17.0),
                         )
                         .fill(c.danger.gamma_multiply(0.18)),
                     )
@@ -677,7 +800,9 @@ impl SvetilnikApp {
                     if ui
                         .add_sized(
                             [width, 38.0],
-                            egui::Button::new(RichText::new("Удалить отметку").size(16.0)),
+                            egui::Button::new(
+                                RichText::new(i18n::t(lang, Key::DeleteMark)).size(16.0),
+                            ),
                         )
                         .clicked()
                     {
@@ -689,11 +814,13 @@ impl SvetilnikApp {
 
     fn emergency_ui(&mut self, ui: &mut egui::Ui) {
         let c = self.colors();
+        let lang = self.lang();
+        let texts = i18n::texts(lang);
         ui.horizontal(|ui| {
-            ui.heading("Скорая помощь");
+            ui.heading(i18n::t(lang, Key::EmergencyTitle));
             ui.add_space(8.0);
             ui.label(
-                RichText::new("Волна накроет и уйдёт. Твоя задача — переждать.")
+                RichText::new(i18n::t(lang, Key::EmergencySubtitle))
                     .size(16.0)
                     .italics()
                     .color(c.muted),
@@ -703,7 +830,7 @@ impl SvetilnikApp {
         ui.horizontal(|ui| {
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Дыхание 4–7–8").size(17.0))
+                    egui::Button::new(RichText::new(i18n::t(lang, Key::BreathButton)).size(17.0))
                         .min_size(egui::vec2(180.0, 42.0)),
                 )
                 .clicked()
@@ -714,16 +841,16 @@ impl SvetilnikApp {
             }
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Другое слово Писания").size(17.0))
+                    egui::Button::new(RichText::new(i18n::t(lang, Key::OtherQuote)).size(17.0))
                         .min_size(egui::vec2(210.0, 42.0)),
                 )
                 .clicked()
             {
-                self.quote_idx = (self.quote_idx + 1) % content::QUOTES.len();
+                self.quote_idx = (self.quote_idx + 1) % texts.quotes.len();
             }
             if ui
                 .add(
-                    egui::Button::new(RichText::new("Я справился").size(17.0))
+                    egui::Button::new(RichText::new(i18n::t(lang, Key::ICoped)).size(17.0))
                         .min_size(egui::vec2(160.0, 42.0))
                         .fill(c.accent.gamma_multiply(0.22)),
                 )
@@ -734,7 +861,7 @@ impl SvetilnikApp {
             if self.breath.is_some()
                 && ui
                     .add(
-                        egui::Button::new(RichText::new("Стоп").size(15.0))
+                        egui::Button::new(RichText::new(i18n::t(lang, Key::Stop)).size(15.0))
                             .min_size(egui::vec2(70.0, 42.0)),
                     )
                     .clicked()
@@ -749,10 +876,10 @@ impl SvetilnikApp {
                 if let Some(v) = &self.vault {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(format!(
-                            "+ Победа записана. Всего побед: {}",
-                            v.data.victories
-                        ))
+                        RichText::new(
+                            i18n::t(lang, Key::VictoryToast)
+                                .replace("{n}", &v.data.victories.to_string()),
+                        )
                         .size(16.0)
                         .strong()
                         .color(c.accent),
@@ -776,11 +903,11 @@ impl SvetilnikApp {
             } else {
                 let pos = elapsed % 19;
                 let (label, left) = if pos < 4 {
-                    ("Вдох через нос", 4 - pos)
+                    (i18n::t(lang, Key::BreathIn), 4 - pos)
                 } else if pos < 11 {
-                    ("Задержка", 11 - pos)
+                    (i18n::t(lang, Key::BreathHold), 11 - pos)
                 } else {
-                    ("Выдох через рот", 19 - pos)
+                    (i18n::t(lang, Key::BreathOut), 19 - pos)
                 };
                 ui.add_space(10.0);
                 egui::Frame::none()
@@ -791,12 +918,22 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(label).size(28.0).strong().color(c.accent));
-                            ui.label(RichText::new(format!("{left} сек")).size(22.0).color(c.muted));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{left} {}",
+                                    i18n::t(lang, Key::SecShort)
+                                ))
+                                .size(22.0)
+                                .color(c.muted),
+                            );
                         });
                         ui.label(
-                            RichText::new(format!("Круг {} из 2", elapsed / 19 + 1))
-                                .size(14.0)
-                                .color(c.muted),
+                            RichText::new(
+                                i18n::t(lang, Key::CircleTemplate)
+                                    .replace("{n}", &(elapsed / 19 + 1).to_string()),
+                            )
+                            .size(14.0)
+                            .color(c.muted),
                         );
                     });
                 ui.ctx()
@@ -819,8 +956,13 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let (text, source) =
-                            content::QUOTES[self.quote_idx % content::QUOTES.len()];
-                        ui.label(RichText::new("СЛОВО ПИСАНИЯ").size(13.0).strong().color(c.muted));
+                            texts.quotes[self.quote_idx % texts.quotes.len()];
+                        ui.label(
+                            RichText::new(i18n::t(lang, Key::ScriptureLabel))
+                                .size(13.0)
+                                .strong()
+                                .color(c.muted),
+                        );
                         ui.add_space(4.0);
                         ui.label(RichText::new(format!("«{text}»")).size(19.0).italics());
                         ui.label(
@@ -836,14 +978,14 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Что сделать прямо сейчас")
+                            RichText::new(i18n::t(lang, Key::ActionsHeading))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
                         ui.add_space(2.0);
                         ui.spacing_mut().item_spacing.y = 4.0;
-                        for (i, action) in content::ACTIONS.iter().enumerate() {
+                        for (i, action) in texts.actions.iter().enumerate() {
                             ui.label(RichText::new(format!("{}. {action}", i + 1)).size(15.0));
                         }
                     });
@@ -858,12 +1000,12 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Молитва")
+                            RichText::new(i18n::t(lang, Key::PrayerHeading))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
-                        for (title, text) in content::PRAYERS.iter() {
+                        for (title, text) in texts.prayers.iter() {
                             ui.collapsing(*title, |ui| {
                                 ui.label(RichText::new(*text).size(16.0));
                             });
@@ -878,12 +1020,12 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Заземление 5–4–3–2–1")
+                            RichText::new(i18n::t(lang, Key::GroundingHeading))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
-                        for (title, hint) in content::GROUNDING.iter() {
+                        for (title, hint) in texts.grounding.iter() {
                             ui.label(RichText::new(*title).size(16.0).strong());
                             ui.label(RichText::new(*hint).size(15.0).color(c.muted));
                             ui.add_space(2.0);
@@ -895,6 +1037,7 @@ impl SvetilnikApp {
 
     fn journal_ui(&mut self, ui: &mut egui::Ui) {
         let c = self.colors();
+        let lang = self.lang();
         let (started, current, best, total, victories, entries): (
             String,
             i64,
@@ -920,27 +1063,42 @@ impl SvetilnikApp {
             (String::new(), 0, 0, 0, 0, Vec::new())
         };
 
-        ui.heading("Журнал");
+        ui.heading(i18n::t(lang, Key::TabJournal));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            stat_chip(ui, c, "дней без срыва", current.to_string());
-            stat_chip(ui, c, "лучшая серия", best.to_string());
-            stat_chip(ui, c, "срывов", total.to_string());
-            stat_chip(ui, c, "побед", victories.to_string());
+            stat_chip(ui, c, i18n::t(lang, Key::StatDaysLower), current.to_string());
+            stat_chip(ui, c, i18n::t(lang, Key::StatBestLower), best.to_string());
+            stat_chip(
+                ui,
+                c,
+                i18n::t(lang, Key::StatRelapsesLower),
+                total.to_string(),
+            );
+            stat_chip(
+                ui,
+                c,
+                i18n::t(lang, Key::StatVictoriesLower),
+                victories.to_string(),
+            );
         });
         ui.add_space(4.0);
         ui.label(
-            RichText::new(format!("Путь начат: {started}"))
+            RichText::new(format!("{} {started}", i18n::t(lang, Key::StartedAt)))
                 .size(14.0)
                 .color(c.muted),
         );
         ui.separator();
         ui.add_space(2.0);
-        ui.label(RichText::new("Записи").size(18.0).strong().color(c.accent));
+        ui.label(
+            RichText::new(i18n::t(lang, Key::Records))
+                .size(18.0)
+                .strong()
+                .color(c.accent),
+        );
 
         if entries.is_empty() {
             ui.label(
-                RichText::new("Журнал пуст. Это хорошая новость.")
+                RichText::new(i18n::t(lang, Key::JournalEmpty))
                     .size(18.0)
                     .italics(),
             );
@@ -964,11 +1122,23 @@ impl SvetilnikApp {
                             ui.label(RichText::new(pretty).size(18.0).strong().color(c.accent));
                             if !e.trigger.trim().is_empty() {
                                 ui.label(
-                                    RichText::new(format!("Сподвигло: {}", e.trigger)).size(16.0),
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        i18n::t(lang, Key::TriggerPrefix),
+                                        e.trigger
+                                    ))
+                                    .size(16.0),
                                 );
                             }
                             if !e.note.trim().is_empty() {
-                                ui.label(RichText::new(format!("Заметка: {}", e.note)).size(16.0));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        i18n::t(lang, Key::NotePrefix),
+                                        e.note
+                                    ))
+                                    .size(16.0),
+                                );
                             }
                         });
                     ui.add_space(8.0);
@@ -978,8 +1148,9 @@ impl SvetilnikApp {
 
     fn settings_ui(&mut self, ui: &mut egui::Ui) {
         let c = self.colors();
+        let lang = self.lang();
         let theme = self.vault.as_ref().map(|v| v.data.theme).unwrap_or(Theme::Dark);
-        ui.heading("Настройки");
+        ui.heading(i18n::t(lang, Key::TabSettings));
         ui.add_space(6.0);
         ui.columns(2, |cols| {
             {
@@ -992,18 +1163,18 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Оформление")
+                            RichText::new(i18n::t(lang, Key::Appearance))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Тема:").size(16.0));
+                            ui.label(RichText::new(i18n::t(lang, Key::Theme)).size(16.0));
                             if ui
                                 .selectable_label(
                                     theme == Theme::Dark,
-                                    RichText::new("Тёмная").size(16.0),
+                                    RichText::new(i18n::t(lang, Key::Dark)).size(16.0),
                                 )
                                 .clicked()
                                 && theme != Theme::Dark
@@ -1013,12 +1184,28 @@ impl SvetilnikApp {
                             if ui
                                 .selectable_label(
                                     theme == Theme::Light,
-                                    RichText::new("Светлая").size(16.0),
+                                    RichText::new(i18n::t(lang, Key::Light)).size(16.0),
                                 )
                                 .clicked()
                                 && theme != Theme::Light
                             {
                                 self.set_theme(Theme::Light);
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(i18n::t(lang, Key::Language)).size(16.0));
+                            let mut new_lang = lang;
+                            egui::ComboBox::from_id_source("language_select")
+                                .selected_text(new_lang.native_name())
+                                .width(160.0)
+                                .show_ui(ui, |ui| {
+                                    for l in Language::ALL {
+                                        ui.selectable_value(&mut new_lang, l, l.native_name());
+                                    }
+                                });
+                            if new_lang != lang {
+                                self.set_language(new_lang);
                             }
                         });
                     });
@@ -1031,17 +1218,15 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Смена пароля")
+                            RichText::new(i18n::t(lang, Key::PasswordSection))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
                         ui.label(
-                            RichText::new(
-                                "Пароль не хранится: он превращается в ключ шифрования. Забудешь — данные не вернуть.",
-                            )
-                            .size(14.0)
-                            .color(c.muted),
+                            RichText::new(i18n::t(lang, Key::PasswordNote))
+                                .size(14.0)
+                                .color(c.muted),
                         );
                         ui.add_space(6.0);
                         let w = ui.available_width();
@@ -1050,7 +1235,7 @@ impl SvetilnikApp {
                             egui::TextEdit::singleline(&mut self.old_pw)
                                 .password(true)
                                 .margin(egui::Margin::symmetric(12.0, 9.0))
-                                .hint_text(hint_text("Текущий пароль", c)),
+                                .hint_text(hint_text(i18n::t(lang, Key::CurrentPassword), c)),
                         );
                         ui.add_space(6.0);
                         ui.add_sized(
@@ -1058,10 +1243,7 @@ impl SvetilnikApp {
                             egui::TextEdit::singleline(&mut self.new_pw)
                                 .password(true)
                                 .margin(egui::Margin::symmetric(12.0, 9.0))
-                                .hint_text(hint_text(
-                                    "Новый пароль, минимум 8 символов",
-                                    c,
-                                )),
+                                .hint_text(hint_text(i18n::t(lang, Key::NewPassword), c)),
                         );
                         ui.add_space(6.0);
                         ui.add_sized(
@@ -1069,13 +1251,15 @@ impl SvetilnikApp {
                             egui::TextEdit::singleline(&mut self.new_pw2)
                                 .password(true)
                                 .margin(egui::Margin::symmetric(12.0, 9.0))
-                                .hint_text(hint_text("Повтори новый пароль", c)),
+                                .hint_text(hint_text(i18n::t(lang, Key::RepeatNewPassword), c)),
                         );
                         ui.add_space(8.0);
                         if ui
                             .add_sized(
                                 [w, 40.0],
-                                egui::Button::new(RichText::new("Сменить пароль").size(16.0)),
+                                egui::Button::new(
+                                    RichText::new(i18n::t(lang, Key::ChangePassword)).size(16.0),
+                                ),
                             )
                             .clicked()
                         {
@@ -1099,17 +1283,15 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Приватность")
+                            RichText::new(i18n::t(lang, Key::Privacy))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
                         ui.label(
-                            RichText::new(
-                                "Файл хранилища лежит в %APPDATA%\\svetilnik\\vault.dat. Внутри — только шифротекст AES-256-GCM. Ключ выводится из пароля через Argon2id и нигде не сохраняется.",
-                            )
-                            .size(15.0)
-                            .color(c.muted),
+                            RichText::new(i18n::t(lang, Key::PrivacyText))
+                                .size(15.0)
+                                .color(c.muted),
                         );
                     });
                 ui.add_space(10.0);
@@ -1121,18 +1303,18 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Горячие клавиши")
+                            RichText::new(i18n::t(lang, Key::Hotkeys))
                                 .size(20.0)
                                 .strong()
                                 .color(c.accent),
                         );
                         ui.add_space(2.0);
                         let items = [
-                            ("Ctrl+1…4", "вкладки"),
-                            ("Ctrl+E", "скорая"),
-                            ("Ctrl+L", "блокировка"),
-                            ("Ctrl+Q", "выход"),
-                            ("Enter", "вход"),
+                            ("Ctrl+1…4", i18n::t(lang, Key::HotkeysTabs)),
+                            ("Ctrl+E", i18n::t(lang, Key::HotkeysEmergency)),
+                            ("Ctrl+L", i18n::t(lang, Key::HotkeysLock)),
+                            ("Ctrl+Q", i18n::t(lang, Key::HotkeysExit)),
+                            ("Enter", i18n::t(lang, Key::HotkeysLogin)),
                         ];
                         egui::Grid::new("hotkeys_grid")
                             .num_columns(2)
@@ -1168,33 +1350,35 @@ impl SvetilnikApp {
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
-                            RichText::new("Очистка данных")
+                            RichText::new(i18n::t(lang, Key::Wipe))
                                 .size(20.0)
                                 .strong()
                                 .color(c.danger),
                         );
                         ui.label(
-                            RichText::new("Удалит все записи, заметки и статистику. Отменить будет нельзя.")
+                            RichText::new(i18n::t(lang, Key::WipeNote))
                                 .size(14.0)
                                 .color(c.muted),
                         );
                         ui.add_space(6.0);
                         let w = ui.available_width();
+                        let wipe_word = i18n::wipe_word(lang);
+                        let wipe_hint = i18n::t(lang, Key::WipeHintTemplate)
+                            .replace("{w}", wipe_word);
                         ui.add_sized(
                             [w, 40.0],
                             egui::TextEdit::singleline(&mut self.wipe_confirm)
                                 .margin(egui::Margin::symmetric(12.0, 9.0))
-                                .hint_text(hint_text(
-                                    "Напиши УДАЛИТЬ для подтверждения",
-                                    c,
-                                )),
+                                .hint_text(hint_text(&wipe_hint, c)),
                         );
                         ui.add_space(8.0);
                         if ui
                             .add_sized(
                                 [w, 40.0],
-                                egui::Button::new(RichText::new("Очистить журнал").size(16.0))
-                                    .fill(c.danger.gamma_multiply(0.2)),
+                                egui::Button::new(
+                                    RichText::new(i18n::t(lang, Key::WipeButton)).size(16.0),
+                                )
+                                .fill(c.danger.gamma_multiply(0.2)),
                             )
                             .clicked()
                         {
@@ -1251,6 +1435,8 @@ impl SvetilnikApp {
                     .map(|x| x.trigger.clone())
                     .unwrap_or_default();
                 self.note_input = entry.as_ref().map(|x| x.note.clone()).unwrap_or_default();
+                self.ui_language = v.data.language;
+                write_language(&self.data_path, v.data.language);
                 self.vault = Some(v);
                 self.selected_day = Some(today);
                 self.focus_password = false;
@@ -1258,7 +1444,7 @@ impl SvetilnikApp {
                 self.password.clear();
             }
             Err(_) => {
-                self.error = "Неверный пароль или повреждённое хранилище.".into();
+                self.error = i18n::t(self.lang(), Key::ErrWrongPassword).to_string();
                 self.password.clear();
             }
         }
@@ -1266,17 +1452,19 @@ impl SvetilnikApp {
 
     fn try_create(&mut self) {
         if self.password.chars().count() < 8 {
-            self.error = "Пароль должен быть не короче 8 символов.".into();
+            self.error = i18n::t(self.lang(), Key::ErrPasswordShort).to_string();
             return;
         }
         if self.password != self.password2 {
-            self.error = "Пароли не совпадают.".into();
+            self.error = i18n::t(self.lang(), Key::ErrPasswordMismatch).to_string();
             return;
         }
         let path = self.data_path.clone();
         let pw = self.password.clone();
         match Vault::create(&path, &pw) {
             Ok(v) => {
+                self.ui_language = v.data.language;
+                write_language(&self.data_path, v.data.language);
                 self.vault = Some(v);
                 self.password.clear();
                 self.password2.clear();
@@ -1361,18 +1549,19 @@ impl SvetilnikApp {
 
     fn change_password(&mut self) {
         self.password_msg.clear();
+        let lang = self.lang();
         if self.new_pw.chars().count() < 8 {
-            self.password_msg = "Новый пароль короче 8 символов.".into();
+            self.password_msg = i18n::t(lang, Key::ErrNewPasswordShort).to_string();
             return;
         }
         if self.new_pw != self.new_pw2 {
-            self.password_msg = "Пароли не совпадают.".into();
+            self.password_msg = i18n::t(lang, Key::ErrPasswordMismatch).to_string();
             return;
         }
         let path = self.data_path.clone();
         let old = self.old_pw.clone();
         if Vault::open(&path, &old).is_err() {
-            self.password_msg = "Текущий пароль неверен.".into();
+            self.password_msg = i18n::t(lang, Key::MsgCurrentWrong).to_string();
             return;
         }
         let new_pw = self.new_pw.clone();
@@ -1383,7 +1572,7 @@ impl SvetilnikApp {
         };
         match res {
             Ok(()) => {
-                self.password_msg = "Пароль изменён, хранилище перешифровано.".into();
+                self.password_msg = i18n::t(lang, Key::MsgPasswordChanged).to_string();
                 self.old_pw.clear();
                 self.new_pw.clear();
                 self.new_pw2.clear();
@@ -1393,8 +1582,10 @@ impl SvetilnikApp {
     }
 
     fn wipe(&mut self) {
-        if self.wipe_confirm.trim() != "УДАЛИТЬ" {
-            self.wipe_msg = "Для очистки напиши УДАЛИТЬ заглавными буквами.".into();
+        let lang = self.lang();
+        let word = i18n::wipe_word(lang);
+        if self.wipe_confirm.trim() != word {
+            self.wipe_msg = i18n::t(lang, Key::MsgWipeConfirmTemplate).replace("{w}", word);
             return;
         }
         let res = if let Some(v) = self.vault.as_mut() {
@@ -1407,7 +1598,7 @@ impl SvetilnikApp {
         };
         match res {
             Ok(()) => {
-                self.wipe_msg = "Журнал очищен. Начинаем заново.".into();
+                self.wipe_msg = i18n::t(lang, Key::MsgWipeDone).to_string();
                 self.wipe_confirm.clear();
             }
             Err(e) => self.wipe_msg = format!("{e:#}"),
@@ -1477,6 +1668,57 @@ fn data_path() -> PathBuf {
         .join("vault.dat")
 }
 
+fn language_sidecar(data_path: &Path) -> PathBuf {
+    data_path.with_file_name("svetilnik.lang")
+}
+
+fn read_language(data_path: &Path) -> Option<Language> {
+    std::fs::read_to_string(language_sidecar(data_path))
+        .ok()
+        .and_then(|s| Language::from_code(&s))
+}
+
+fn write_language(data_path: &Path, lang: Language) {
+    let _ = std::fs::write(language_sidecar(data_path), lang.code());
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+
+    fonts.font_data.insert(
+        "noto".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/NotoSans-Regular.ttf")),
+    );
+    fonts.font_data.insert(
+        "armenian".to_owned(),
+        egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/NotoSansArmenian-Regular.ttf"
+        )),
+    );
+    fonts.font_data.insert(
+        "cjk".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/NotoSansSC-Subset.otf")),
+    );
+
+    let proportional = fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default();
+    proportional.insert(0, "noto".to_owned());
+    proportional.push("armenian".to_owned());
+    proportional.push("cjk".to_owned());
+
+    let monospace = fonts
+        .families
+        .entry(egui::FontFamily::Monospace)
+        .or_default();
+    monospace.push("noto".to_owned());
+    monospace.push("armenian".to_owned());
+    monospace.push("cjk".to_owned());
+
+    ctx.set_fonts(fonts);
+}
+
 fn shift_month(year: &mut i32, month: &mut u32, delta: i32) {
     let idx = *year * 12 + (*month as i32 - 1) + delta;
     *year = idx.div_euclid(12);
@@ -1493,34 +1735,4 @@ fn days_in_month(year: i32, month: u32) -> u32 {
         .and_then(|d| d.pred_opt())
         .map(|d| d.day())
         .unwrap_or(30)
-}
-
-fn month_name(month: u32) -> &'static str {
-    match month {
-        1 => "Январь",
-        2 => "Февраль",
-        3 => "Март",
-        4 => "Апрель",
-        5 => "Май",
-        6 => "Июнь",
-        7 => "Июль",
-        8 => "Август",
-        9 => "Сентябрь",
-        10 => "Октябрь",
-        11 => "Ноябрь",
-        12 => "Декабрь",
-        _ => "",
-    }
-}
-
-fn weekday_name(weekday: Weekday) -> &'static str {
-    match weekday {
-        Weekday::Mon => "понедельник",
-        Weekday::Tue => "вторник",
-        Weekday::Wed => "среда",
-        Weekday::Thu => "четверг",
-        Weekday::Fri => "пятница",
-        Weekday::Sat => "суббота",
-        Weekday::Sun => "воскресенье",
-    }
 }
