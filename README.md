@@ -208,7 +208,7 @@ MIT. См. [LICENSE](LICENSE).
 
 Шрифты Noto Sans, Noto Sans Armenian и Noto Sans SC распространяются по лицензии SIL Open Font License 1.1; текст — в [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
 
-Библейские цитаты: русский — Синодальный перевод, английский — King James Version, китайский — Chinese Union Version; армянский и греческий — переводы проекта.
+Библейские цитаты: русский — Синодальный перевод, английский — King James Version, китайский — Chinese Union Version; армянский и греческий — тексты с [«Азбуки веры»](https://azbyka.ru/biblia/?am) (армянский перевод и Greek TGV).
 
 <br>
 
