@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
-mod content;
 mod crypto;
+mod i18n;
 mod model;
 
 use std::path::PathBuf;
