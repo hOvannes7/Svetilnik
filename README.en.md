@@ -208,7 +208,7 @@ MIT. See [LICENSE](LICENSE).
 
 Noto Sans, Noto Sans Armenian, and Noto Sans SC are distributed under the SIL Open Font License 1.1; see [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
 
-Scripture quotations: Russian — Synodal Translation, English — King James Version, Chinese — Chinese Union Version; Armenian and Greek — project translations.
+Scripture quotations: Russian — Synodal Translation, English — King James Version, Chinese — Chinese Union Version; Armenian and Greek — texts from [Azbyka.ru](https://azbyka.ru/biblia/?am) (Armenian translation and Greek TGV).
 
 <br>
 
