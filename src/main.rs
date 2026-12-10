@@ -12,7 +12,8 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 820.0])
-            .with_resizable(false),
+            .with_resizable(false)
+            .with_icon(app_icon()),
         ..Default::default()
     };
     eframe::run_native(
@@ -20,6 +21,14 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Box::new(app::SvetilnikApp::new(cc, data_path))),
     )
+}
+
+fn app_icon() -> egui::IconData {
+    egui::IconData {
+        rgba: include_bytes!("../assets/icon-256.rgba").to_vec(),
+        width: 256,
+        height: 256,
+    }
 }
 
 fn parse_data_path() -> Option<PathBuf> {
