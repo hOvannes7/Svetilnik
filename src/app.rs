@@ -358,141 +358,121 @@ impl SvetilnikApp {
     fn main_ui(&mut self, ctx: &egui::Context) {
         let c = self.colors();
         let lang = self.lang();
-        egui::TopBottomPanel::top("header")
+        let mut nav_to: Option<Tab> = None;
+        let mut do_lock = false;
+        egui::SidePanel::left("nav")
+            .exact_width(220.0)
+            .resizable(false)
             .frame(
                 egui::Frame::none()
                     .fill(c.card)
-                    .inner_margin(Margin::symmetric(22.0, 14.0)),
+                    .inner_margin(Margin::same(16.0)),
             )
             .show(ctx, |ui| {
-                let mut do_lock = false;
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("СВЕТИЛЬНИК")
-                            .size(24.0)
-                            .strong()
-                            .color(c.accent),
-                    );
-                    ui.add_space(26.0);
-                    let tabs = [
-                        (
-                            Tab::Calendar,
-                            i18n::t(lang, Key::TabCalendar),
-                            "Ctrl+1",
-                        ),
-                        (
-                            Tab::Emergency,
-                            i18n::t(lang, Key::TabEmergency),
-                            i18n::t(lang, Key::HintCtrl2),
-                        ),
-                        (
-                            Tab::Journal,
-                            i18n::t(lang, Key::TabJournal),
-                            "Ctrl+3",
-                        ),
-                        (
-                            Tab::Settings,
-                            i18n::t(lang, Key::TabSettings),
-                            "Ctrl+4",
-                        ),
-                    ];
-                    for (tab, name, hint) in tabs {
-                        let selected = self.tab == tab;
-                        let text = RichText::new(name).size(18.0).color(if selected {
-                            c.accent
-                        } else {
-                            ui.visuals().text_color()
-                        });
-                        let resp = ui.selectable_label(selected, text);
-                        if resp.clicked() {
-                            self.tab = tab;
-                        }
-                        resp.on_hover_text(hint);
-                        ui.add_space(4.0);
-                    }
-                    ui.with_layout(
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            let lock_resp = ui.button(
-                                RichText::new(i18n::t(lang, Key::Lock)).size(16.0),
-                            );
-                            if lock_resp.clicked() {
-                                do_lock = true;
-                            }
-                            lock_resp.on_hover_text("Ctrl+L");
-                        },
-                    );
-                });
-                if do_lock {
-                    self.lock();
-                }
-                if let Some(v) = &self.vault {
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        for (label, value) in [
-                            (
-                                i18n::t(lang, Key::StatDays),
-                                v.data.current_streak().to_string(),
-                            ),
-                            (
-                                i18n::t(lang, Key::StatBest),
-                                v.data.best_streak().to_string(),
-                            ),
-                            (
-                                i18n::t(lang, Key::StatRelapses),
-                                v.data.relapses.len().to_string(),
-                            ),
-                            (
-                                i18n::t(lang, Key::StatVictories),
-                                v.data.victories.to_string(),
-                            ),
-                        ] {
-                            ui.label(
-                                RichText::new(format!("{label}: ")).size(15.0).color(c.muted),
-                            );
-                            ui.label(
-                                RichText::new(format!("{value}  ")).size(15.0).strong().color(c.accent),
-                            );
-                        }
-                    });
-                }
-            });
-
-        if self.vault.is_none() {
-            return;
-        }
-
-        egui::TopBottomPanel::bottom("status")
-            .frame(
-                egui::Frame::none()
-                    .fill(c.card)
-                    .inner_margin(Margin::symmetric(22.0, 8.0)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if self.error.is_empty() {
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::EncryptedNote))
-                                .size(13.0)
-                                .color(c.muted),
-                        );
+                ui.label(
+                    RichText::new("СВЕТИЛЬНИК")
+                        .size(19.0)
+                        .strong()
+                        .color(c.accent),
+                );
+                ui.add_space(18.0);
+                let tabs = [
+                    (
+                        Tab::Calendar,
+                        i18n::t(lang, Key::TabCalendar),
+                        "Ctrl+1",
+                    ),
+                    (
+                        Tab::Emergency,
+                        i18n::t(lang, Key::TabEmergency),
+                        i18n::t(lang, Key::HintCtrl2),
+                    ),
+                    (
+                        Tab::Journal,
+                        i18n::t(lang, Key::TabJournal),
+                        "Ctrl+3",
+                    ),
+                    (
+                        Tab::Settings,
+                        i18n::t(lang, Key::TabSettings),
+                        "Ctrl+4",
+                    ),
+                ];
+                for (tab, name, hint) in tabs {
+                    let selected = self.tab == tab;
+                    let fill = if selected {
+                        mix(c.card, c.accent, 0.16)
                     } else {
-                        ui.colored_label(c.danger, RichText::new(&self.error).size(15.0));
-                        if ui
-                            .small_button(RichText::new(i18n::t(lang, Key::Hide)))
-                            .clicked()
-                        {
-                            self.error.clear();
-                        }
+                        Color32::TRANSPARENT
+                    };
+                    let mut text = RichText::new(name).size(17.0);
+                    if selected {
+                        text = text.color(c.accent);
+                    }
+                    let resp = ui.add(
+                        egui::Button::new(text)
+                            .fill(fill)
+                            .min_size(egui::vec2(188.0, 42.0)),
+                    );
+                    if resp.clicked() {
+                        nav_to = Some(tab);
+                    }
+                    resp.on_hover_text(hint);
+                    ui.add_space(6.0);
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(i18n::t(lang, Key::Lock)).size(15.0),
+                            )
+                            .min_size(egui::vec2(188.0, 34.0)),
+                        )
+                        .clicked()
+                    {
+                        do_lock = true;
+                    }
+                    ui.add_space(10.0);
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(i18n::t(lang, Key::Struggling))
+                                    .size(16.0)
+                                    .color(c.panel),
+                            )
+                            .fill(c.accent)
+                            .min_size(egui::vec2(188.0, 46.0)),
+                        )
+                        .clicked()
+                    {
+                        nav_to = Some(Tab::Emergency);
                     }
                 });
             });
+        if let Some(tab) = nav_to {
+            self.tab = tab;
+        }
+        if do_lock {
+            self.lock();
+        }
 
         if self.vault.is_none() {
             return;
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
+            if !self.error.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.colored_label(c.danger, RichText::new(&self.error).size(15.0));
+                    if ui
+                        .small_button(RichText::new(i18n::t(lang, Key::Hide)))
+                        .clicked()
+                    {
+                        self.error.clear();
+                    }
+                });
+                ui.add_space(4.0);
+            }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| match self.tab {
@@ -521,6 +501,41 @@ impl SvetilnikApp {
             ui.add_space(pad);
             ui.vertical(|ui| {
                 ui.set_width(block_w);
+
+                let (streak, best, wins) = self.vault.as_ref().map_or((0, 0, 0), |v| {
+                    (
+                        v.data.current_streak(),
+                        v.data.best_streak(),
+                        v.data.victories,
+                    )
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(streak.to_string())
+                            .size(54.0)
+                            .strong()
+                            .color(c.accent),
+                    );
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(i18n::t(lang, Key::StatDaysLower)).size(17.0),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {} · {}: {}",
+                                i18n::t(lang, Key::StatBest),
+                                best,
+                                i18n::t(lang, Key::StatVictories),
+                                wins
+                            ))
+                            .size(13.0)
+                            .color(c.muted),
+                        );
+                    });
+                });
+                ui.add_space(8.0);
 
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(
@@ -613,45 +628,74 @@ impl SvetilnikApp {
                                 Weekday::Sat,
                                 Weekday::Sun,
                             ] {
-                                ui.label(
-                                    RichText::new(i18n::weekday_short(lang, wd))
-                                        .size(14.0)
-                                        .strong()
-                                        .color(c.muted),
+                                ui.add_sized(
+                                    [62.0, 18.0],
+                                    egui::Label::new(
+                                        RichText::new(i18n::weekday_short(lang, wd))
+                                            .size(13.0)
+                                            .strong()
+                                            .color(c.muted),
+                                    ),
                                 );
                             }
                             ui.end_row();
                             let mut col: u32 = 0;
                             for _ in 0..offset {
-                                ui.label("");
+                                ui.allocate_exact_size(
+                                    egui::vec2(62.0, 46.0),
+                                    egui::Sense::hover(),
+                                );
                                 col += 1;
                             }
                             for day in 1..=days {
                                 let date = NaiveDate::from_ymd_opt(year, month, day).unwrap();
                                 let is_relapse =
                                     relapses.get((day - 1) as usize).copied().unwrap_or(false);
-                                let mut text = RichText::new(format!("{day}")).size(17.0);
-                                if is_relapse {
-                                    text = text.color(c.danger).strong();
-                                }
-                                if date == today {
-                                    text = text.underline();
-                                }
-                                let mut btn =
-                                    egui::Button::new(text).min_size(egui::vec2(62.0, 38.0));
-                                if selected == Some(date) {
-                                    btn = btn
-                                        .fill(c.accent.gamma_multiply(0.28))
-                                        .stroke(Stroke::new(1.5_f32, c.accent));
+                                let future = date > today;
+                                let sense = if future {
+                                    egui::Sense::hover()
+                                } else {
+                                    egui::Sense::click()
+                                };
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    egui::vec2(62.0, 46.0),
+                                    sense,
+                                );
+                                let fill = if selected == Some(date) {
+                                    mix(c.card, c.accent, 0.25)
                                 } else if is_relapse {
-                                    btn = btn
-                                        .fill(c.danger.gamma_multiply(0.12))
-                                        .stroke(Stroke::new(
-                                            1.0_f32,
-                                            c.danger.gamma_multiply(0.55),
-                                        ));
+                                    mix(c.card, c.danger, 0.18)
+                                } else if resp.hovered() && !future {
+                                    mix(c.card, c.muted, 0.18)
+                                } else {
+                                    c.field
+                                };
+                                let edge = if date == today {
+                                    Stroke::new(2.0_f32, c.accent)
+                                } else {
+                                    Stroke::NONE
+                                };
+                                ui.painter().rect(rect, Rounding::same(10.0), fill, edge);
+                                let color = if future {
+                                    c.muted.gamma_multiply(0.45)
+                                } else {
+                                    ui.visuals().text_color()
+                                };
+                                ui.painter().text(
+                                    rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    format!("{day}"),
+                                    FontId::proportional(17.0),
+                                    color,
+                                );
+                                if is_relapse {
+                                    ui.painter().circle_filled(
+                                        rect.center_bottom() - egui::vec2(0.0, 8.0),
+                                        3.0,
+                                        c.danger,
+                                    );
                                 }
-                                if ui.add(btn).clicked() {
+                                if resp.clicked() {
                                     clicked = Some(date);
                                 }
                                 col += 1;
@@ -820,6 +864,18 @@ impl SvetilnikApp {
                 }
 
                 ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    for tag in texts.triggers {
+                        let on = self.trigger_input == *tag;
+                        if ui
+                            .selectable_label(on, RichText::new(*tag).size(14.0))
+                            .clicked()
+                        {
+                            self.trigger_input = (*tag).to_string();
+                        }
+                    }
+                });
+                ui.add_space(6.0);
                 let field_w = (ui.available_width() - 12.0) / 2.0;
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
@@ -1137,10 +1193,16 @@ impl SvetilnikApp {
             );
         });
         ui.add_space(4.0);
+        let started_pretty = NaiveDate::parse_from_str(&started, "%Y-%m-%d")
+            .map(|d| d.format("%d.%m.%Y").to_string())
+            .unwrap_or_else(|_| started.clone());
         ui.label(
-            RichText::new(format!("{} {started}", i18n::t(lang, Key::StartedAt)))
-                .size(14.0)
-                .color(c.muted),
+            RichText::new(format!(
+                "{} {started_pretty}",
+                i18n::t(lang, Key::StartedAt)
+            ))
+            .size(14.0)
+            .color(c.muted),
         );
         ui.separator();
         ui.add_space(2.0);
@@ -1206,6 +1268,11 @@ impl SvetilnikApp {
         let lang = self.lang();
         let theme = self.vault.as_ref().map(|v| v.data.theme).unwrap_or(Theme::Dark);
         ui.heading(i18n::t(lang, Key::TabSettings));
+        ui.label(
+            RichText::new(i18n::t(lang, Key::EncryptedNote))
+                .size(12.0)
+                .color(c.muted),
+        );
         ui.add_space(6.0);
         ui.columns(2, |cols| {
             {
@@ -1343,11 +1410,13 @@ impl SvetilnikApp {
                                 .strong()
                                 .color(c.accent),
                         );
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::PrivacyText))
-                                .size(15.0)
-                                .color(c.muted),
-                        );
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.label(
+                                RichText::new(i18n::t(lang, Key::PrivacyText))
+                                    .size(15.0)
+                                    .color(c.muted),
+                            );
+                        });
                     });
                 ui.add_space(10.0);
                 egui::Frame::none()

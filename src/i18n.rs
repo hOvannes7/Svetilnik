@@ -118,9 +118,8 @@ locale! {
     TabJournal => ["Журнал", "Journal", "Օրագիր", "Καταγραφές", "日志"],
     TabSettings => ["Настройки", "Settings", "Կարգավորումներ", "Ρυθμίσεις", "设置"],
     Lock => ["Заблокировать", "Lock", "Կողպել", "Κλείδωμα", "锁定"],
-    StatDays => ["Дней без срыва", "Days clean", "Օրեր առանց սայթաքման", "Ημέρες χωρίς υποτροπή", "未复发天数"],
+    Struggling => ["Мне тяжело", "I'm struggling", "Ինձ ծանր է", "Δεν αντέχω", "我很难受"],
     StatBest => ["Лучшая серия", "Best streak", "Լավագույն շարք", "Καλύτερο σερί", "最佳连续天数"],
-    StatRelapses => ["Срывов", "Relapses", "Սայթաքումներ", "Υποτροπές", "复发"],
     StatVictories => ["Побед", "Wins", "Հաղթանակներ", "Νίκες", "胜利"],
     StatDaysLower => ["дней без срыва", "days clean", "օր առանց սայթաքման", "ημέρες χωρίς υποτροπή", "未复发天数"],
     StatBestLower => ["лучшая серия", "best streak", "լավագույն շարք", "καλύτερο σερί", "最佳连续"],
@@ -137,11 +136,11 @@ locale! {
 
     Today => ["Сегодня", "Today", "Այսօր", "Σήμερα", "今天"],
     CalendarLegend => [
-        "Красным — срыв. Подчёркнут — сегодня.",
-        "Red — relapse. Underlined — today.",
-        "Կարմիր՝ սայթաքում։ Ընդգծված՝ այսօր։",
-        "Κόκκινο — υποτροπή. Υπογραμμισμένο — σήμερα.",
-        "红色——复发。下划线——今天。"
+        "Точка — срыв. Рамка — сегодня.",
+        "Dot — relapse. Frame — today.",
+        "Կետը՝ սայթաքում։ Շրջանակը՝ այսօր։",
+        "Κουκκίδα — υποτροπή. Πλαίσιο — σήμερα.",
+        "圆点——复发。边框——今天。"
     ],
     DayNotSelected => ["День не выбран", "No day selected", "Օրը ընտրված չէ", "Δεν έχει επιλεγεί ημέρα", "未选择日期"],
     DayNotSelectedHint => [
@@ -426,6 +425,7 @@ pub struct Texts {
     pub prayers: &'static [(&'static str, &'static str)],
     pub actions: &'static [&'static str],
     pub grounding: &'static [(&'static str, &'static str)],
+    pub triggers: &'static [&'static str],
 }
 
 static QUOTES_RU: [(&str, &str); 14] = [
@@ -835,6 +835,36 @@ static ACTIONS_ZH: [&str; 12] = [
     "早点睡。很多复发来自疲劳和睡眠不足。",
 ];
 
+static TRIGGERS_RU: [&str; 5] = [
+    "Усталость",
+    "Стресс",
+    "Скука",
+    "Одиночество",
+    "Телефон ночью",
+];
+static TRIGGERS_EN: [&str; 5] = [
+    "Fatigue",
+    "Stress",
+    "Boredom",
+    "Loneliness",
+    "Late-night phone",
+];
+static TRIGGERS_HY: [&str; 5] = [
+    "Հոգնածություն",
+    "Սթրես",
+    "Ձանձրույթ",
+    "Միայնություն",
+    "Գիշերային հեռախոս",
+];
+static TRIGGERS_EL: [&str; 5] = [
+    "Κούραση",
+    "Άγχος",
+    "Ανία",
+    "Μοναξιά",
+    "Νυχτερινό κινητό",
+];
+static TRIGGERS_ZH: [&str; 5] = ["疲劳", "压力", "无聊", "孤独", "深夜手机"];
+
 static GROUNDING_RU: [(&str, &str); 5] = [
     (
         "5 вещей, которые ты видишь",
@@ -925,30 +955,35 @@ static TEXTS_RU: Texts = Texts {
     prayers: &PRAYERS_RU,
     actions: &ACTIONS_RU,
     grounding: &GROUNDING_RU,
+    triggers: &TRIGGERS_RU,
 };
 static TEXTS_EN: Texts = Texts {
     quotes: &QUOTES_EN,
     prayers: &PRAYERS_EN,
     actions: &ACTIONS_EN,
     grounding: &GROUNDING_EN,
+    triggers: &TRIGGERS_EN,
 };
 static TEXTS_HY: Texts = Texts {
     quotes: &QUOTES_HY,
     prayers: &PRAYERS_HY,
     actions: &ACTIONS_HY,
     grounding: &GROUNDING_HY,
+    triggers: &TRIGGERS_HY,
 };
 static TEXTS_EL: Texts = Texts {
     quotes: &QUOTES_EL,
     prayers: &PRAYERS_EL,
     actions: &ACTIONS_EL,
     grounding: &GROUNDING_EL,
+    triggers: &TRIGGERS_EL,
 };
 static TEXTS_ZH: Texts = Texts {
     quotes: &QUOTES_ZH,
     prayers: &PRAYERS_ZH,
     actions: &ACTIONS_ZH,
     grounding: &GROUNDING_ZH,
+    triggers: &TRIGGERS_ZH,
 };
 
 pub fn texts(lang: Language) -> &'static Texts {
