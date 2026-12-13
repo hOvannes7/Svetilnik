@@ -34,22 +34,29 @@ struct Colors {
 fn colors_for(theme: Theme) -> Colors {
     match theme {
         Theme::Dark => Colors {
-            accent: Color32::from_rgb(0xD8, 0xB4, 0x5A),
-            muted: Color32::from_rgb(0x8C, 0x91, 0x9E),
-            danger: Color32::from_rgb(0xE0, 0x6C, 0x6C),
-            panel: Color32::from_rgb(0x12, 0x14, 0x1A),
-            card: Color32::from_rgb(0x1B, 0x1E, 0x27),
-            field: Color32::from_rgb(0x0E, 0x10, 0x15),
+            accent: Color32::from_rgb(0xF0, 0xB6, 0x5A),
+            muted: Color32::from_rgb(0x94, 0x9B, 0xAD),
+            danger: Color32::from_rgb(0xE0, 0x8A, 0x7E),
+            panel: Color32::from_rgb(0x13, 0x17, 0x22),
+            card: Color32::from_rgb(0x1C, 0x21, 0x30),
+            field: Color32::from_rgb(0x0F, 0x12, 0x1B),
         },
         Theme::Light => Colors {
-            accent: Color32::from_rgb(0x7A, 0x5C, 0x1E),
-            muted: Color32::from_rgb(0x64, 0x68, 0x70),
-            danger: Color32::from_rgb(0xA3, 0x3B, 0x35),
-            panel: Color32::from_rgb(0xE3, 0xE5, 0xE8),
-            card: Color32::from_rgb(0xF1, 0xF3, 0xF5),
-            field: Color32::from_rgb(0xFA, 0xFB, 0xFC),
+            accent: Color32::from_rgb(0x8A, 0x5A, 0x0F),
+            muted: Color32::from_rgb(0x5B, 0x62, 0x75),
+            danger: Color32::from_rgb(0xA8, 0x46, 0x3B),
+            panel: Color32::from_rgb(0xEE, 0xF0, 0xF5),
+            card: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            field: Color32::from_rgb(0xF5, 0xF6, 0xFA),
         },
     }
+}
+
+fn card(c: Colors) -> egui::Frame {
+    egui::Frame::none()
+        .fill(c.card)
+        .rounding(Rounding::same(16.0))
+        .inner_margin(Margin::same(22.0))
 }
 
 pub struct SvetilnikApp {
@@ -383,11 +390,6 @@ impl SvetilnikApp {
                         "Ctrl+1",
                     ),
                     (
-                        Tab::Emergency,
-                        i18n::t(lang, Key::TabEmergency),
-                        i18n::t(lang, Key::HintCtrl2),
-                    ),
-                    (
                         Tab::Journal,
                         i18n::t(lang, Key::TabJournal),
                         "Ctrl+3",
@@ -488,439 +490,326 @@ impl SvetilnikApp {
         let c = self.colors();
         let lang = self.lang();
         let today = model::today();
+        ui.add_space(10.0);
+        let (streak, best, wins) = self.vault.as_ref().map_or((0, 0, 0), |v| {
+            (
+                v.data.current_streak(),
+                v.data.best_streak(),
+                v.data.victories,
+            )
+        });
+
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(streak.to_string())
+                    .size(64.0)
+                    .color(c.accent),
+            );
+            ui.vertical(|ui| {
+                ui.add_space(12.0);
+                ui.label(RichText::new(i18n::t(lang, Key::StatDaysLower)).size(20.0));
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {best} · {}: {wins}",
+                        i18n::t(lang, Key::StatBest),
+                        i18n::t(lang, Key::StatVictories)
+                    ))
+                    .size(14.0)
+                    .color(c.muted),
+                );
+            });
+        });
+        ui.add_space(12.0);
+
         let mut year = self.view_year;
         let mut month = self.view_month;
         let mut changed = false;
         let mut clicked: Option<NaiveDate> = None;
         let selected = self.selected_day;
+        let relapses: Vec<bool> = if let Some(v) = &self.vault {
+            (1..=days_in_month(year, month))
+                .map(|d| {
+                    NaiveDate::from_ymd_opt(year, month, d)
+                        .and_then(|date| v.data.entry(date))
+                        .is_some()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
 
-        let block_w: f32 = 760.0;
-        let pad = ((ui.available_width() - block_w) / 2.0).max(0.0);
-
-        ui.horizontal(|ui| {
-            ui.add_space(pad);
-            ui.vertical(|ui| {
-                ui.set_width(block_w);
-
-                let (streak, best, wins) = self.vault.as_ref().map_or((0, 0, 0), |v| {
-                    (
-                        v.data.current_streak(),
-                        v.data.best_streak(),
-                        v.data.victories,
-                    )
-                });
+        ui.columns(2, |cols| {
+            card(c).show(&mut cols[0], |ui| {
+                let gap = 6.0;
+                ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                let cell = ((ui.available_width() - gap * 6.0) / 7.0).floor();
                 ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new(RichText::new("<").size(18.0)))
+                        .clicked()
+                    {
+                        shift_month(&mut year, &mut month, -1);
+                        changed = true;
+                    }
+                    if ui
+                        .add(egui::Button::new(RichText::new(">").size(18.0)))
+                        .clicked()
+                    {
+                        shift_month(&mut year, &mut month, 1);
+                        changed = true;
+                    }
                     ui.label(
-                        RichText::new(streak.to_string())
-                            .size(54.0)
-                            .strong()
-                            .color(c.accent),
+                        RichText::new(i18n::month_title(lang, month, year))
+                            .size(21.0)
+                            .strong(),
                     );
-                    ui.add_space(2.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::StatDaysLower)).size(17.0),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "{}: {} · {}: {}",
-                                i18n::t(lang, Key::StatBest),
-                                best,
-                                i18n::t(lang, Key::StatVictories),
-                                wins
-                            ))
-                            .size(13.0)
-                            .color(c.muted),
-                        );
-                    });
-                });
-                ui.add_space(8.0);
-
-                ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(160.0, 40.0),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new("<").size(20.0))
-                                        .min_size(egui::vec2(40.0, 36.0)),
-                                )
-                                .clicked()
-                            {
-                                shift_month(&mut year, &mut month, -1);
-                                changed = true;
-                            }
-                        },
-                    );
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(440.0, 40.0),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(i18n::month_title(lang, month, year))
-                                        .size(26.0)
-                                        .strong()
-                                        .color(c.accent),
-                                )
-                                .wrap(false),
-                            );
-                        },
-                    );
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(160.0, 40.0),
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            if ui
-                                .button(RichText::new(i18n::t(lang, Key::Today)).size(15.0))
-                                .clicked()
-                            {
-                                year = today.year();
-                                month = today.month();
-                                changed = true;
-                            }
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(">").size(20.0))
-                                        .min_size(egui::vec2(40.0, 36.0)),
-                                )
-                                .clicked()
-                            {
-                                shift_month(&mut year, &mut month, 1);
-                                changed = true;
-                            }
-                        },
-                    );
+                    if ui
+                        .button(RichText::new(i18n::t(lang, Key::Today)).size(14.0))
+                        .clicked()
+                    {
+                        year = today.year();
+                        month = today.month();
+                        changed = true;
+                    }
                 });
 
                 let days = days_in_month(year, month);
                 let offset = NaiveDate::from_ymd_opt(year, month, 1)
                     .map(|d| d.weekday().num_days_from_monday())
                     .unwrap_or(0);
-                let relapses: Vec<bool> = if let Some(v) = &self.vault {
-                    (1..=days)
-                        .map(|d| {
-                            NaiveDate::from_ymd_opt(year, month, d)
-                                .and_then(|date| v.data.entry(date))
-                                .is_some()
-                        })
-                        .collect()
-                } else {
-                    vec![false; days as usize]
-                };
 
-                let grid_width: f32 = 7.0 * 62.0 + 6.0 * 8.0;
-                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.add_space((block_w - grid_width) / 2.0);
-                    egui::Grid::new("calendar_grid")
-                        .num_columns(7)
-                        .spacing([8.0, 4.0])
-                        .show(ui, |ui| {
-                            for wd in [
-                                Weekday::Mon,
-                                Weekday::Tue,
-                                Weekday::Wed,
-                                Weekday::Thu,
-                                Weekday::Fri,
-                                Weekday::Sat,
-                                Weekday::Sun,
-                            ] {
-                                ui.add_sized(
-                                    [62.0, 18.0],
-                                    egui::Label::new(
-                                        RichText::new(i18n::weekday_short(lang, wd))
-                                            .size(13.0)
-                                            .strong()
-                                            .color(c.muted),
-                                    ),
-                                );
-                            }
-                            ui.end_row();
-                            let mut col: u32 = 0;
-                            for _ in 0..offset {
+                    for wd in [
+                        Weekday::Mon,
+                        Weekday::Tue,
+                        Weekday::Wed,
+                        Weekday::Thu,
+                        Weekday::Fri,
+                        Weekday::Sat,
+                        Weekday::Sun,
+                    ] {
+                        ui.add_sized(
+                            [cell, 22.0],
+                            egui::Label::new(
+                                RichText::new(i18n::weekday_short(lang, wd))
+                                    .size(13.0)
+                                    .color(c.muted),
+                            ),
+                        );
+                    }
+                });
+
+                let mut slots: Vec<u32> = (0..offset).map(|_| 0).collect();
+                slots.extend(1..=days);
+                for week in slots.chunks(7) {
+                    ui.horizontal(|ui| {
+                        for &day in week {
+                            let Some(date) = NaiveDate::from_ymd_opt(year, month, day) else {
                                 ui.allocate_exact_size(
-                                    egui::vec2(62.0, 46.0),
+                                    egui::vec2(cell, 48.0),
                                     egui::Sense::hover(),
                                 );
-                                col += 1;
-                            }
-                            for day in 1..=days {
-                                let date = NaiveDate::from_ymd_opt(year, month, day).unwrap();
-                                let is_relapse =
-                                    relapses.get((day - 1) as usize).copied().unwrap_or(false);
-                                let future = date > today;
-                                let sense = if future {
-                                    egui::Sense::hover()
-                                } else {
-                                    egui::Sense::click()
-                                };
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    egui::vec2(62.0, 46.0),
-                                    sense,
+                                continue;
+                            };
+                            let future = date > today;
+                            let sense = if future {
+                                egui::Sense::hover()
+                            } else {
+                                egui::Sense::click()
+                            };
+                            let (rect, resp) =
+                                ui.allocate_exact_size(egui::vec2(cell, 48.0), sense);
+                            let relapse = relapses
+                                .get((day - 1) as usize)
+                                .copied()
+                                .unwrap_or(false);
+                            let fill = if selected == Some(date) {
+                                mix(c.card, c.accent, 0.25)
+                            } else if relapse {
+                                mix(c.card, c.danger, 0.18)
+                            } else if resp.hovered() && !future {
+                                mix(c.card, c.muted, 0.18)
+                            } else {
+                                c.field
+                            };
+                            let edge = if date == today {
+                                Stroke::new(2.0_f32, c.accent)
+                            } else {
+                                Stroke::NONE
+                            };
+                            ui.painter().rect(rect, Rounding::same(10.0), fill, edge);
+                            let color = if future {
+                                c.muted.gamma_multiply(0.45)
+                            } else {
+                                ui.visuals().text_color()
+                            };
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                format!("{day}"),
+                                FontId::proportional(17.0),
+                                color,
+                            );
+                            if relapse {
+                                ui.painter().circle_filled(
+                                    rect.center_bottom() - egui::vec2(0.0, 8.0),
+                                    3.0,
+                                    c.danger,
                                 );
-                                let fill = if selected == Some(date) {
-                                    mix(c.card, c.accent, 0.25)
-                                } else if is_relapse {
-                                    mix(c.card, c.danger, 0.18)
-                                } else if resp.hovered() && !future {
-                                    mix(c.card, c.muted, 0.18)
-                                } else {
-                                    c.field
-                                };
-                                let edge = if date == today {
-                                    Stroke::new(2.0_f32, c.accent)
-                                } else {
-                                    Stroke::NONE
-                                };
-                                ui.painter().rect(rect, Rounding::same(10.0), fill, edge);
-                                let color = if future {
-                                    c.muted.gamma_multiply(0.45)
-                                } else {
-                                    ui.visuals().text_color()
-                                };
-                                ui.painter().text(
-                                    rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    format!("{day}"),
-                                    FontId::proportional(17.0),
-                                    color,
-                                );
-                                if is_relapse {
-                                    ui.painter().circle_filled(
-                                        rect.center_bottom() - egui::vec2(0.0, 8.0),
-                                        3.0,
-                                        c.danger,
-                                    );
-                                }
-                                if resp.clicked() {
-                                    clicked = Some(date);
-                                }
-                                col += 1;
-                                if col % 7 == 0 {
-                                    ui.end_row();
-                                }
                             }
-                            if col % 7 != 0 {
-                                ui.end_row();
+                            if resp.clicked() {
+                                clicked = Some(date);
                             }
-                        });
-                });
-                ui.add_space(4.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        RichText::new(i18n::t(lang, Key::CalendarLegend))
-                            .size(13.0)
-                            .color(c.muted),
-                    );
-                });
-
-                if changed {
-                    self.view_year = year;
-                    self.view_month = month;
+                        }
+                    });
                 }
-                if let Some(d) = clicked {
-                    self.selected_day = Some(d);
-                    let e = self.vault.as_ref().and_then(|v| v.data.entry(d)).cloned();
-                    self.trigger_input =
-                        e.as_ref().map(|x| x.trigger.clone()).unwrap_or_default();
-                    self.note_input = e.as_ref().map(|x| x.note.clone()).unwrap_or_default();
-                }
+                ui.label(
+                    RichText::new(i18n::t(lang, Key::CalendarLegend))
+                        .size(13.0)
+                        .color(c.muted),
+                );
             });
+            self.day_card(&mut cols[1], c);
         });
 
-        ui.add_space(8.0);
-        let card_w: f32 = 720.0;
-        let card_pad = ((ui.available_width() - card_w) / 2.0).max(0.0);
-        ui.horizontal(|ui| {
-            ui.add_space(card_pad);
-            ui.vertical(|ui| {
-                ui.set_width(card_w);
-                self.day_card(ui, c);
-            });
-        });
+        if changed {
+            self.view_year = year;
+            self.view_month = month;
+        }
+        if let Some(d) = clicked {
+            self.selected_day = Some(d);
+            let e = self.vault.as_ref().and_then(|v| v.data.entry(d)).cloned();
+            self.trigger_input = e.as_ref().map(|x| x.trigger.clone()).unwrap_or_default();
+            self.note_input = e.as_ref().map(|x| x.note.clone()).unwrap_or_default();
+        }
     }
 
     fn day_card(&mut self, ui: &mut egui::Ui, c: Colors) {
         let lang = self.lang();
         let texts = i18n::texts(lang);
-        let selected = self.selected_day;
-        let entry = selected.and_then(|d| self.vault.as_ref().and_then(|v| v.data.entry(d)).cloned());
+        let Some(date) = self.selected_day else {
+            card(c).show(ui, |ui| {
+                ui.label(
+                    RichText::new(i18n::t(lang, Key::DayNotSelected))
+                        .size(21.0)
+                        .strong()
+                        .color(c.accent),
+                );
+                ui.label(
+                    RichText::new(i18n::t(lang, Key::DayNotSelectedHint))
+                        .size(15.0)
+                        .color(c.muted),
+                );
+            });
+            return;
+        };
 
-        egui::Frame::none()
-            .fill(c.card)
-            .rounding(Rounding::same(16.0))
-            .inner_margin(Margin::same(16.0))
-            .stroke(Stroke::new(1.0_f32, c.muted.gamma_multiply(0.25)))
-            .show(ui, |ui| {
-                ui.set_width(688.0);
-                let Some(date) = selected else {
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::DayNotSelected))
-                                .size(22.0)
-                                .strong()
-                                .color(c.accent),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::DayNotSelectedHint))
-                                .size(15.0)
-                                .color(c.muted),
-                        );
-                        ui.add_space(12.0);
-                        let (text, source) = texts.quotes[self.quote_idx % texts.quotes.len()];
-                        ui.label(RichText::new(format!("«{text}»")).size(16.0).italics());
-                        ui.label(
-                            RichText::new(format!("— {source}"))
-                                .size(13.0)
-                                .color(c.accent),
-                        );
-                    });
-                    return;
-                };
+        let entry = self
+            .vault
+            .as_ref()
+            .and_then(|v| v.data.entry(date))
+            .cloned();
+        let saved = entry.is_some();
+        let mut mark = false;
+        let mut remove = false;
 
-                let mut clear = false;
-                let mut remove = false;
-                ui.horizontal(|ui| {
+        card(c).show(ui, |ui| {
+            let title = i18n::full_date(lang, date);
+            ui.label(RichText::new(title).size(22.0).strong());
+            let (status, color) = if saved {
+                (i18n::t(lang, Key::RelapseMarked), c.danger)
+            } else {
+                (i18n::t(lang, Key::CleanDay), c.muted)
+            };
+            ui.colored_label(color, RichText::new(status).size(15.0).italics());
+            ui.add_space(8.0);
+
+            if let Some(e) = &entry {
+                if !e.trigger.trim().is_empty() {
                     ui.label(
-                        RichText::new(date.format("%d.%m.%Y").to_string())
-                            .size(22.0)
-                            .strong()
-                            .color(c.accent),
+                        RichText::new(format!(
+                            "{} {}",
+                            i18n::t(lang, Key::TriggerPrefix),
+                            e.trigger
+                        ))
+                        .size(15.0)
+                        .color(c.muted),
                     );
+                }
+                if !e.note.trim().is_empty() {
                     ui.label(
-                        RichText::new(i18n::weekday_full(lang, date.weekday()))
-                            .size(14.0)
-                            .color(c.muted),
+                        RichText::new(format!(
+                            "{} {}",
+                            i18n::t(lang, Key::NotePrefix),
+                            e.note
+                        ))
+                        .size(15.0)
+                        .color(c.muted),
                     );
+                }
+                ui.add_space(6.0);
+            }
+
+            ui.label(
+                RichText::new(i18n::t(lang, Key::TriggerLabel))
+                    .size(14.0)
+                    .strong(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                for tag in texts.triggers {
+                    let on = self.trigger_input == *tag;
                     if ui
-                        .button(RichText::new(i18n::t(lang, Key::ClearSelection)).size(14.0))
+                        .selectable_label(on, RichText::new(*tag).size(14.0))
                         .clicked()
                     {
-                        clear = true;
+                        self.trigger_input = (*tag).to_string();
                     }
-                    if entry.is_some()
-                        && ui
-                            .button(RichText::new(i18n::t(lang, Key::DeleteMark)).size(14.0))
-                            .clicked()
-                    {
-                        remove = true;
-                    }
-                });
-                if clear {
-                    self.selected_day = None;
-                    return;
-                }
-                if remove {
-                    self.remove_relapse(date);
-                    return;
-                }
-
-                match &entry {
-                    Some(e) => {
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(if e.trigger.trim().is_empty() && e.note.trim().is_empty() {
-                                i18n::t(lang, Key::RelapseMarkedNoDetails)
-                            } else {
-                                i18n::t(lang, Key::RelapseMarked)
-                            })
-                            .size(15.0)
-                            .color(c.danger),
-                        );
-                        if !e.trigger.trim().is_empty() {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {}",
-                                    i18n::t(lang, Key::TriggerPrefix),
-                                    e.trigger
-                                ))
-                                .size(15.0),
-                            );
-                        }
-                        if !e.note.trim().is_empty() {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {}",
-                                    i18n::t(lang, Key::NotePrefix),
-                                    e.note
-                                ))
-                                .size(15.0),
-                            );
-                        }
-                    }
-                    None => {
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::CleanDay))
-                                .size(15.0)
-                                .italics()
-                                .color(c.muted),
-                        );
-                    }
-                }
-
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    for tag in texts.triggers {
-                        let on = self.trigger_input == *tag;
-                        if ui
-                            .selectable_label(on, RichText::new(*tag).size(14.0))
-                            .clicked()
-                        {
-                            self.trigger_input = (*tag).to_string();
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                let field_w = (ui.available_width() - 12.0) / 2.0;
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(field_w);
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::TriggerLabel))
-                                .size(14.0)
-                                .strong(),
-                        );
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.trigger_input)
-                                .desired_width(f32::INFINITY)
-                                .margin(egui::Margin::symmetric(12.0, 8.0))
-                                .hint_text(hint_text(i18n::t(lang, Key::TriggerHint), c)),
-                        );
-                    });
-                    ui.vertical(|ui| {
-                        ui.set_width(field_w);
-                        ui.label(
-                            RichText::new(i18n::t(lang, Key::NoteLabel))
-                                .size(14.0)
-                                .strong(),
-                        );
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.note_input)
-                                .desired_width(f32::INFINITY)
-                                .desired_rows(2),
-                        );
-                    });
-                });
-                ui.add_space(8.0);
-                let width = ui.available_width();
-                if ui
-                    .add_sized(
-                        [width, 40.0],
-                        egui::Button::new(
-                            RichText::new(i18n::t(lang, Key::MarkButton)).size(16.0),
-                        )
-                        .fill(c.danger.gamma_multiply(0.18)),
-                    )
-                    .clicked()
-                {
-                    self.mark_relapse(date);
                 }
             });
+            ui.add(
+                egui::TextEdit::singleline(&mut self.trigger_input)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(12.0, 10.0))
+                    .hint_text(hint_text(i18n::t(lang, Key::TriggerHint), c)),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(i18n::t(lang, Key::NoteLabel))
+                    .size(14.0)
+                    .strong(),
+            );
+            ui.add(
+                egui::TextEdit::multiline(&mut self.note_input)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(5),
+            );
+            ui.add_space(12.0);
+            let label = if saved {
+                i18n::t(lang, Key::SaveChanges)
+            } else {
+                i18n::t(lang, Key::MarkButton)
+            };
+            let width = ui.available_width();
+            let b = egui::Button::new(RichText::new(label).size(16.0))
+                .fill(mix(c.card, c.danger, 0.22));
+            if ui.add_sized([width, 44.0], b).clicked() {
+                mark = true;
+            }
+            if saved
+                && ui
+                    .button(RichText::new(i18n::t(lang, Key::DeleteMark)).size(14.0))
+                    .clicked()
+            {
+                remove = true;
+            }
+        });
+
+        if mark {
+            self.mark_relapse(date);
+        }
+        if remove {
+            self.remove_relapse(date);
+        }
     }
 
     fn emergency_ui(&mut self, ui: &mut egui::Ui) {

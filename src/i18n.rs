@@ -1,4 +1,4 @@
-use chrono::Weekday;
+use chrono::{Datelike, NaiveDate, Weekday};
 
 use crate::model::Language;
 
@@ -114,7 +114,6 @@ locale! {
     ],
 
     TabCalendar => ["Календарь", "Calendar", "Օրացույց", "Ημερολόγιο", "日历"],
-    TabEmergency => ["Скорая помощь", "First aid", "Առաջին օգնություն", "Πρώτες βοήθειες", "急救"],
     TabJournal => ["Журнал", "Journal", "Օրագիր", "Καταγραφές", "日志"],
     TabSettings => ["Настройки", "Settings", "Կարգավորումներ", "Ρυθμίσεις", "设置"],
     Lock => ["Заблокировать", "Lock", "Կողպել", "Κλείδωμα", "锁定"],
@@ -150,15 +149,7 @@ locale! {
         "Πάτησε μια ημερομηνία στο ημερολόγιο — εδώ θα εμφανιστούν κατάσταση, αιτία και σημείωση.",
         "点击日历中的日期——这里会显示状态、诱因和笔记。"
     ],
-    ClearSelection => ["Снять выбор", "Clear selection", "Հանել ընտրությունը", "Καθαρισμός επιλογής", "取消选择"],
     RelapseMarked => ["Срыв отмечен.", "Relapse marked.", "Սայթաքումը նշված է։", "Η υποτροπή καταγράφηκε.", "已记录复发。"],
-    RelapseMarkedNoDetails => [
-        "Срыв отмечен без подробностей.",
-        "Relapse marked without details.",
-        "Սայթաքումը նշված է առանց մանրամասների։",
-        "Η υποτροπή καταγράφηκε χωρίς λεπτομέρειες.",
-        "已记录复发，但没有详细信息。"
-    ],
     CleanDay => ["Этот день чист.", "This day is clean.", "Այս օրը մաքուր է։", "Αυτή η ημέρα είναι καθαρή.", "这一天是干净的。"],
     TriggerLabel => ["Что сподвигло к срыву", "What triggered the relapse", "Ինչն է հանգեցրել սայթաքմանը", "Τι προκάλεσε την υποτροπή", "复发的诱因"],
     TriggerHint => [
@@ -183,6 +174,13 @@ locale! {
         "记录复发 / 保存"
     ],
     DeleteMark => ["Удалить отметку", "Delete entry", "Ջնջել գրառումը", "Διαγραφή καταγραφής", "删除记录"],
+    SaveChanges => [
+        "Сохранить изменения",
+        "Save changes",
+        "Պահպանել փոփոխությունները",
+        "Αποθήκευση αλλαγών",
+        "保存修改"
+    ],
 
     EmergencyTitle => ["Скорая помощь", "First aid", "Առաջին օգնություն", "Πρώτες βοήθειες", "急救"],
     EmergencySubtitle => [
@@ -317,13 +315,6 @@ locale! {
         "Ο νέος κωδικός είναι μικρότερος από 8 χαρακτήρες.",
         "新密码少于 8 个字符。"
     ],
-    HintCtrl2 => [
-        "Ctrl+2 или Ctrl+E",
-        "Ctrl+2 or Ctrl+E",
-        "Ctrl+2 կամ Ctrl+E",
-        "Ctrl+2 ή Ctrl+E",
-        "Ctrl+2 或 Ctrl+E"
-    ],
     SecShort => ["сек", "sec", "վրկ", "δευτ.", "秒"],
 }
 
@@ -417,6 +408,68 @@ pub fn weekday_full(lang: Language, weekday: Weekday) -> &'static str {
         Language::Hy => WD_FULL_HY[i],
         Language::El => WD_FULL_EL[i],
         Language::Zh => WD_FULL_ZH[i],
+    }
+}
+
+static MONTHS_GEN_RU: [&str; 12] = [
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+];
+static MONTHS_GEN_HY: [&str; 12] = [
+    "հունվարի",
+    "փետրվարի",
+    "մարտի",
+    "ապրիլի",
+    "մայիսի",
+    "հունիսի",
+    "հուլիսի",
+    "օգոստոսի",
+    "սեպտեմբերի",
+    "հոկտեմբերի",
+    "նոյեմբերի",
+    "դեկտեմբերի",
+];
+static MONTHS_GEN_EL: [&str; 12] = [
+    "Ιανουαρίου",
+    "Φεβρουαρίου",
+    "Μαρτίου",
+    "Απριλίου",
+    "Μαΐου",
+    "Ιουνίου",
+    "Ιουλίου",
+    "Αυγούστου",
+    "Σεπτεμβρίου",
+    "Οκτωβρίου",
+    "Νοεμβρίου",
+    "Δεκεμβρίου",
+];
+
+pub fn month_genitive(lang: Language, month: u32) -> &'static str {
+    let idx = (month.saturating_sub(1) as usize).min(11);
+    match lang {
+        Language::Ru => MONTHS_GEN_RU[idx],
+        Language::Hy => MONTHS_GEN_HY[idx],
+        Language::El => MONTHS_GEN_EL[idx],
+        Language::En | Language::Zh => month_name(lang, month),
+    }
+}
+
+pub fn full_date(lang: Language, date: NaiveDate) -> String {
+    let wd = weekday_full(lang, date.weekday());
+    match lang {
+        Language::En => format!("{} {}, {}", month_name(lang, date.month()), date.day(), wd),
+        Language::Zh => format!("{}月{}日 {}", date.month(), date.day(), wd),
+        _ => format!("{} {}, {}", date.day(), month_genitive(lang, date.month()), wd),
     }
 }
 
