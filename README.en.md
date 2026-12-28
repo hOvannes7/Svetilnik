@@ -148,17 +148,19 @@ The binary appears at `target/release/svetilnik` (`svetilnik.exe` on Windows).
 ```text
 src/
 ├── main.rs      — entry point, --data parsing, window
-├── app.rs       — egui UI, tabs, calendar, settings
+├── app.rs       — app screens and state
+├── theme.rs     — palette, typography and design tokens
+├── widgets.rs   — buttons, inputs, icons, lantern illustration
 ├── crypto.rs    — Argon2id + AES-256-GCM, vault format
 ├── model.rs     — data model, language, streak statistics
 └── i18n.rs      — five languages: UI, quotes, prayers, exercises
 assets/
 ├── banner.svg
-├── fonts/       — Noto Sans, Noto Sans Armenian, Noto Sans SC (OFL)
+├── fonts/       — Golos Text, Literata, Noto Sans, Noto Sans Armenian, Noto Sans SC (OFL)
 └── screenshots/
 ```
 
-Fonts are embedded into the binary, so Chinese, Armenian, and Greek work without installing extra system fonts.
+Golos Text (UI), Literata (scripture and prayers) and Noto Sans (Armenian, Greek, Chinese) are embedded into the binary, so all five languages work without installing extra system fonts.
 
 Vault format:
 
@@ -206,7 +208,7 @@ Do not commit `vault.dat`, passwords, or personal notes. Report vulnerabilities 
 
 MIT. See [LICENSE](LICENSE).
 
-Noto Sans, Noto Sans Armenian, and Noto Sans SC are distributed under the SIL Open Font License 1.1; see [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
+Golos Text, Literata, Noto Sans, Noto Sans Armenian, and Noto Sans SC are distributed under the SIL Open Font License 1.1; license texts are in [assets/fonts/](assets/fonts/).
 
 Scripture quotations: Russian — Synodal Translation, English — King James Version, Chinese — Chinese Union Version; Armenian and Greek — texts from [Azbyka.ru](https://azbyka.ru/biblia/?am) (Armenian translation and Greek TGV).
 

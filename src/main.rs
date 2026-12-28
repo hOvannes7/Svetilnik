@@ -4,6 +4,8 @@ mod app;
 mod crypto;
 mod i18n;
 mod model;
+mod theme;
+mod widgets;
 
 use std::path::PathBuf;
 
@@ -11,7 +13,7 @@ fn main() -> eframe::Result<()> {
     let data_path = parse_data_path();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 820.0])
+            .with_inner_size([1440.0, 810.0])
             .with_resizable(false)
             .with_icon(app_icon()),
         ..Default::default()

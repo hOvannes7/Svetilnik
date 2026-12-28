@@ -148,17 +148,19 @@ cargo build --release
 ```text
 src/
 ├── main.rs      — точка входа, разбор --data, окно
-├── app.rs       — egui-интерфейс, вкладки, календарь, настройки
+├── app.rs       — экраны приложения и состояние
+├── theme.rs     — палитра, типографика и токены темы
+├── widgets.rs   — кнопки, поля, иконки, иллюстрация светильника
 ├── crypto.rs    — Argon2id + AES-256-GCM, формат хранилища
 ├── model.rs     — модель данных, язык и статистика серий
 └── i18n.rs      — пять языков: интерфейс, цитаты, молитвы, упражнения
 assets/
 ├── banner.svg
-├── fonts/       — Noto Sans, Noto Sans Armenian, Noto Sans SC (OFL)
+├── fonts/       — Golos Text, Literata, Noto Sans, Noto Sans Armenian, Noto Sans SC (OFL)
 └── screenshots/
 ```
 
-Шрифты встроены в бинарник, поэтому китайский, армянский и греческий работают без установки дополнительных шрифтов в систему.
+Шрифты Golos Text (интерфейс), Literata (цитаты и молитвы) и Noto Sans (армянский, греческий, китайский) встроены в бинарник, поэтому все пять языков работают без установки шрифтов в систему.
 
 Формат файла:
 
@@ -206,7 +208,7 @@ cargo build --release
 
 MIT. См. [LICENSE](LICENSE).
 
-Шрифты Noto Sans, Noto Sans Armenian и Noto Sans SC распространяются по лицензии SIL Open Font License 1.1; текст — в [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
+Шрифты Golos Text, Literata, Noto Sans, Noto Sans Armenian и Noto Sans SC распространяются по лицензии SIL Open Font License 1.1; тексты лицензий — в [assets/fonts/](assets/fonts/).
 
 Библейские цитаты: русский — Синодальный перевод, английский — King James Version, китайский — Chinese Union Version; армянский и греческий — тексты с [«Азбуки веры»](https://azbyka.ru/biblia/?am) (армянский перевод и Greek TGV).
 
